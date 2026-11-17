@@ -13,6 +13,7 @@
  * @module
  */
 
+import net from 'net'
 import { ApalacheResult, ServerEndpoint, connect, stringForApalache } from './apalache'
 import { ProcedureStage, stage } from './cliCommands'
 import { jsonStringOfOutputStage } from './cliReporting'
@@ -137,6 +138,17 @@ export function apalacheSpecJson(stage: ProcedureStage): ApalacheResult<string> 
   return stringForApalache(() => jsonStringOfOutputStage(projectStageForApalache(stage)))
 }
 
+export function freeServerEndpoint(): Promise<ServerEndpoint> {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer()
+    server.on('error', reject)
+    server.listen(0, '127.0.0.1', () => {
+      const port = (server.address() as net.AddressInfo).port
+      server.close(err => (err ? reject(err) : resolve({ hostname: '127.0.0.1', port })))
+    })
+  })
+}
+
 /**
  * Get apalache to convert quint parse data into TLA+
  *
@@ -167,7 +179,11 @@ export async function compileToTlaplus(
       content: spec.value,
     },
   }
-  const connectionResult = await connect(serverEndpoint, apalacheVersion, verbosityLevel)
+  const connectionResult = await connect(
+    serverEndpoint ?? (await freeServerEndpoint()),
+    apalacheVersion,
+    verbosityLevel
+  )
   const tlaResult = await connectionResult.asyncChain(conn => conn.tla(config))
   return tlaResult.map(postprocessTlaplus)
 }
