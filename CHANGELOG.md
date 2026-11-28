@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- Type checking no longer copies a type once for every level of its nesting, which made specs with deeply nested record and sum types several times slower to check
+
 ### Security
 
 ## v0.35.0 -- 2026-11-27
