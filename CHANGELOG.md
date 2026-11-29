@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- Fixed `quint verify --backend veil` reporting `the Veil model checker reported no result` for a long counterexample. Quint keeps only the end of the checker's output, and cut it inside a counterexample longer than what it keeps, 8 Mi characters
+
 ### Security
 
 ## v0.35.0 -- 2026-11-27
