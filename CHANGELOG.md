@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- `quint compile` no longer truncates its output to 64KiB when stdout is a pipe
+
 ### Security
 
 ## v0.35.0 -- 2026-11-27
