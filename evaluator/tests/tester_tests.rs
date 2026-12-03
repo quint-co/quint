@@ -81,3 +81,32 @@ fn failing_expect_action_returns_qnt508() {
     // Could be either "Cannot continue" or "does not hold" depending on which part fails
     assert!(!result.errors[0].trace.is_empty());
 }
+
+#[test]
+fn failing_sample_seed_reproduces_failure_in_one_sample() {
+    let file_path = Path::new("fixtures/runs.qnt");
+    let test_case = parse_test_from_path(file_path, "sometimesFailsTest").unwrap();
+
+    // Find a starting seed for which the failure is not on the first sample.
+    let result = (0..1000)
+        .map(|s| test_case.execute(Some(s), 100, progress::no_report(), Verbosity::default()))
+        .find(|r| !r.errors.is_empty() && r.nsamples > 1)
+        .expect("expected a failure after the first sample");
+
+    assert_eq!(
+        result.traces[0].seed, result.seed,
+        "trace seed differs from the reported seed"
+    );
+
+    // Re-running from the reported seed must fail on the first sample.
+    let rerun = test_case.execute(
+        Some(result.seed),
+        1,
+        progress::no_report(),
+        Verbosity::default(),
+    );
+    assert_eq!(rerun.errors.len(), 1);
+    assert_eq!(rerun.errors[0].code, "QNT508");
+    assert_eq!(rerun.nsamples, 1);
+    assert_eq!(rerun.seed, result.seed);
+}

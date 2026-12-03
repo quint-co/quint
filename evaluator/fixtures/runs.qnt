@@ -29,4 +29,10 @@ module simple_test {
     init.then({
       x' = -1
     }).expect(x >= 0)
+
+  // Test that fails in about half of the samples
+  run sometimesFailsTest = {
+    nondet value = Set(0, 1).oneOf()
+    x' = value
+  }.expect(x == 1)
 }
