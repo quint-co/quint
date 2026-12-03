@@ -54,7 +54,10 @@ impl TestCase {
             None => Env::new(interpreter.var_storage.clone(), verbosity),
         };
 
-        let seed = env.rand.get_state();
+        // The seed of the current sample. It is updated at the start of every
+        // sample, so that a failure reports the seed that reproduces it in one
+        // sample (`--max-samples` defaults to 1 when `--seed` is set).
+        let mut seed = env.rand.get_state();
 
         // Compile the test definition (not just the expression)
         // This ensures instance overrides are applied via compile_under_context
@@ -71,6 +74,8 @@ impl TestCase {
 
         for _ in 0..max_samples {
             let prev_rng_state = env.rand.get_state();
+            seed = prev_rng_state;
+            trace.seed = seed;
 
             reporter.next_sample();
             nsamples += 1;
