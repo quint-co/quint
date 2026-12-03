@@ -983,7 +983,7 @@ export function outputResult(result: CLIProcedure<ProcedureStage>): void {
  * @param loaded the procedure stage produced by `load`
  */
 export async function docs(loaded: LoadedStage): Promise<CLIProcedure<DocumentationStage>> {
-  const { sourceCode, path } = loaded
+  const { args, sourceCode, path } = loaded
   const text = sourceCode.get(path)!
   const parsing = { ...loaded, stage: 'documentation' as stage }
   const phase1Data = parsePhase1fromText(newIdGenerator(), text, path)
@@ -991,7 +991,9 @@ export async function docs(loaded: LoadedStage): Promise<CLIProcedure<Documentat
     const documentationEntries = produceDocs(module)
     const title = `# Documentation for ${module.name}\n\n`
     const markdown = title + [...documentationEntries.values()].map(toMarkdown).join('\n\n')
-    console.log(markdown)
+    if (!args.out) {
+      console.log(markdown)
+    }
 
     return [module.name, documentationEntries]
   })

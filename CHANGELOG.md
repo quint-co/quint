@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- `quint docs --out` writes the documentation only to the JSON file, as `--help` says. It also printed it to the console as Markdown (#2114)
+
 ### Security
 
 ## v0.35.0 -- 2026-11-27
