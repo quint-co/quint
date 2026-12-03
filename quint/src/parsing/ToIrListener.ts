@@ -3,6 +3,7 @@ import { IdGenerator } from '../idGenerator'
 import { ParserRuleContext } from 'antlr4ts/ParserRuleContext'
 import { QuintListener } from '../generated/QuintListener'
 import {
+  DESTRUCTURING_TEMP_PREFIX,
   OpQualifier,
   QuintApp,
   QuintBuiltinApp,
@@ -17,6 +18,7 @@ import {
   QuintOpDef,
   QuintStr,
   isAnnotatedDef,
+  isDestructuringTemp,
   isPropertyQualifier,
 } from '../ir/quintIr'
 import {
@@ -195,7 +197,7 @@ export class ToIrListener implements QuintListener {
     }
 
     // Check if what we popped is a destructuring temp variable
-    if (def.kind === 'def' && def.name.startsWith('quintDestructTemp')) {
+    if (def.kind === 'def' && isDestructuringTemp(def)) {
       this.handleDestructuringForLetDef(def, expr, ctx)
     } else {
       // Normal case: single declaration
@@ -1287,10 +1289,17 @@ export class ToIrListener implements QuintListener {
 
     // If the declaration failed to parse, it may not have produced anything.
     // In that case, the doc must not be attached to an earlier declaration.
-    if (doc && this.declarationStack.length > this.declarationCountAtItemStart) {
-      // Pop last declaration and re-push it with the doc
-      const decl = this.declarationStack.pop()!
-      this.declarationStack.push({ doc, ...decl })
+    const start = this.declarationCountAtItemStart
+    const end = this.declarationStack.length
+    if (doc && end > start) {
+      // An item can produce several declarations. The doc belongs to the first
+      // one: a type comes before the constructors of its variants. A
+      // destructuring `val` first declares a temporary for its right-hand side,
+      // and then one definition per name, each of which gets the doc.
+      const [from, to] = isDestructuringTemp(this.declarationStack[start]) ? [start + 1, end] : [start, start + 1]
+      for (let i = from; i < to; i++) {
+        this.declarationStack[i] = { doc, ...this.declarationStack[i] }
+      }
     }
   }
 
@@ -1489,7 +1498,7 @@ export class ToIrListener implements QuintListener {
 
     // Create a temporary variable to hold the RHS expression
     const tempVarId = this.getId(ctx)
-    const tempVarName = `quintDestructTemp${tempVarId}`
+    const tempVarName = `${DESTRUCTURING_TEMP_PREFIX}${tempVarId}`
     const tempVarDef: QuintOpDef = {
       id: tempVarId,
       kind: 'def',

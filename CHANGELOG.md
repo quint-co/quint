@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- The doc comment of a sum type documents the type, where it documented the type's last variant. The doc comment of a destructuring `val` documents each name it binds, where it documented the last one, and `quint docs` no longer lists the definition that holds its right-hand side (#2114)
+
 ### Security
 
 ## v0.35.0 -- 2026-11-27
