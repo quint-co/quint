@@ -35,4 +35,13 @@ module simple_test {
     nondet value = Set(0, 1).oneOf()
     x' = value
   }.expect(x == 1)
+
+  // Test that reads `x` without initializing it when `readX` is true. Every
+  // sample must start from an empty state, so reading `x` fails with QNT502
+  // "Variable x not set". If `x` leaked from a previous sample, the read would
+  // succeed and the sample would pass.
+  run readsUninitializedVarTest = {
+    nondet readX = Set(true, false).oneOf()
+    if (readX) x' = x else x' = 1
+  }
 }

@@ -110,3 +110,26 @@ fn failing_sample_seed_reproduces_failure_in_one_sample() {
     assert_eq!(rerun.nsamples, 1);
     assert_eq!(rerun.seed, result.seed);
 }
+
+#[test]
+fn state_does_not_leak_between_samples() {
+    let file_path = Path::new("fixtures/runs.qnt");
+    let test_case = parse_test_from_path(file_path, "readsUninitializedVarTest").unwrap();
+
+    // Seed 1 assigns a value to `x` in the first sample, and subsequent samples
+    // can never fail if there is a state leak. When state is reset between each
+    // sample, we should expect a 50% failure rate.
+    let result = test_case.execute(Some(1), 10, progress::no_report(), Verbosity::default());
+
+    assert!(
+        result.nsamples > 1,
+        "the first sample failed, so the leak was not exercised"
+    );
+    assert!(
+        result.nsamples < 10,
+        "no sample failed, so x leaked from a previous sample"
+    );
+    assert_eq!(result.errors.len(), 1, "x leaked from a previous sample");
+    assert_eq!(result.errors[0].code, "QNT502");
+    assert_eq!(result.errors[0].message, "Variable x not set");
+}
