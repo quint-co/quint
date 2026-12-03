@@ -77,6 +77,10 @@ impl TestCase {
             seed = prev_rng_state;
             trace.seed = seed;
 
+            // Start every sample from an empty state, so that it does not depend
+            // on the state left by the previous sample.
+            env.var_storage.borrow_mut().reset();
+
             reporter.next_sample();
             nsamples += 1;
 
