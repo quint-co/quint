@@ -14,7 +14,7 @@
  */
 
 import { declarationToString } from './ir/IRprinting'
-import { QuintModule, isDef } from './ir/quintIr'
+import { QuintModule, isDef, isDestructuringTemp } from './ir/quintIr'
 
 /**
  * A documentation entry for a definition, compatible with LSP responses for signature help
@@ -32,10 +32,12 @@ export interface DocumentationEntry {
  * Produces a documentation map for the modules' definitions
  *
  * @param quintModule the module for which documentation should be produced
- * @returns a map of definition names to their documentation
+ * @returns a map of definition names to their documentation, without the
+ *   temporaries that the parser introduces for destructuring `val`s
  */
 export function produceDocs(quintModule: QuintModule): Map<string, DocumentationEntry> {
-  const entries = quintModule.declarations.filter(isDef).map(def => {
+  const defs = quintModule.declarations.filter(isDef).filter(def => !isDestructuringTemp(def))
+  const entries = defs.map(def => {
     const entry: [string, DocumentationEntry] = [
       def.name,
       {

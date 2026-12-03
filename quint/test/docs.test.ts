@@ -28,6 +28,27 @@ describe('produceDocs', () => {
   })
 })
 
+describe('produceDocs with a destructuring val', () => {
+  const module = buildModuleWithDecls([
+    dedent(
+      `/// doc of the pair
+    |val (a, b) = (1, 2)`
+    ),
+  ])
+
+  it('documents the names it binds and leaves out its temporary', () => {
+    const docs = produceDocs(module)
+
+    assert.sameDeepMembers(
+      [...docs.values()].map(entry => [entry.name, entry.documentation]),
+      [
+        ['a', 'doc of the pair'],
+        ['b', 'doc of the pair'],
+      ]
+    )
+  })
+})
+
 describe('toMarkdown', () => {
   const doc = {
     name: 'foo',
