@@ -66,6 +66,8 @@ jobs:
 
       - name: Install node
         uses: actions/setup-node@v4
+        with:
+          node-version: "22"
 
       # Branch names of fork PRs don't exist in this repo, so we work with SHAs.
       # HEAD is the merge of the PR into its base, and HEAD^1 is that base.

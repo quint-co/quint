@@ -9,7 +9,7 @@
       in {
         devShell = pkgs.mkShell {
           buildInputs = [
-            pkgs.nodejs_20
+            pkgs.nodejs_22
             pkgs.jre # for antlr4ts
             pkgs.nodePackages.yalc
             pkgs.vsce
@@ -31,7 +31,7 @@
             elan
             # lean-cvc5 builds its FFI with the `clang` on PATH, against libc++.
             llvmPackages.libcxxClang
-            nodejs_20 # `make -C lean test` builds the `quint` that compiles the specs
+            nodejs_22 # `make -C lean test` builds the `quint` that compiles the specs
             gnumake
             git # Lake clones Veil and its dependencies
             curl
