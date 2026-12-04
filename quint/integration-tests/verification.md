@@ -621,6 +621,15 @@ Test that TLC reports errors when given invalid configuration.
 quint verify --backend tlc --init=nonExistentInit ./testFixture/apalache/tlcConfigError.qnt 2>&1 | grep 'error:'
 ```
 
+### TLC reports names that become the same TLA+ identifier
+
+`a::x` and `a_x` are both printed as `a_x` in TLA+, so TLC would check a different model.
+
+<!-- !test check TLC name collision -->
+```
+quint verify --backend tlc --invariant inv ./testFixture/apalache/tlcNameCollision.qnt 2>&1 | grep 'QNT410'
+```
+
 ### TLC: `leadsTo` holds with fairness on a deterministic counter
 
 On a counter cycling 0->1->2->0, `n==0 leadsTo n==2` holds with weak fairness.

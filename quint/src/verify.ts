@@ -18,6 +18,7 @@ import { ApalacheResult, ServerEndpoint, connect, createConfig, fetchApalache } 
 import { TlcResult, loadTlcConfig, verify as runTlc } from './tlc'
 import { compileToTlaplus } from './compileToTlaplus'
 import { convertInit } from './ir/initToPredicate'
+import { findTlaplusNameCollisions } from './tlaplusNames'
 import { CLIProcedure, CompiledStage, TracingStage } from './cliCommands'
 import {
   cliErr,
@@ -65,6 +66,14 @@ export async function verifyWithTlcBackend(
     return cliErr('Failed to convert init to predicate', {
       ...verifying,
       errors: mainModule.value.map(mkErrorMessage(prev.sourceMap)),
+    })
+  }
+
+  const collisions = findTlaplusNameCollisions(mainModule.value)
+  if (collisions.length > 0) {
+    return cliErr('Names collide in TLA+', {
+      ...verifying,
+      errors: collisions.map(mkErrorMessage(prev.sourceMap)),
     })
   }
 

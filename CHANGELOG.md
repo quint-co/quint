@@ -12,6 +12,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- `quint verify --backend tlc` and `quint compile --target tlaplus` report an error when two names become the same TLA+ identifier, such as `a::x` and `a_x`, instead of checking or printing a different model (#2072)
+
 ### Security
 
 ## v0.35.0 -- 2026-11-27
