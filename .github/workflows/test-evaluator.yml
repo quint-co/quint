@@ -62,7 +62,7 @@ jobs:
       - name: Install node
         uses: actions/setup-node@v4
         with:
-          node-version: "22"
+          node-version-file: 'quint/.nvmrc'
       - name: Install Quint
         run: cd ../quint && npm ci && npm run compile && npm link
       - name: Run tests

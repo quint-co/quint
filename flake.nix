@@ -5,11 +5,14 @@
 
   outputs = { self, nixpkgs, flake-utils }:
     flake-utils.lib.eachDefaultSystem (system:
-      let pkgs = nixpkgs.legacyPackages.${system};
+      let
+        pkgs = nixpkgs.legacyPackages.${system};
+        nodeVersion = pkgs.lib.removeSuffix "\n" (builtins.readFile ./quint/.nvmrc);
+        quintNodejs = pkgs."nodejs_${nodeVersion}";
       in {
         devShell = pkgs.mkShell {
           buildInputs = [
-            pkgs.nodejs_22
+            quintNodejs
             pkgs.jre # for antlr4ts
             pkgs.nodePackages.yalc
             pkgs.vsce
@@ -31,7 +34,7 @@
             elan
             # lean-cvc5 builds its FFI with the `clang` on PATH, against libc++.
             llvmPackages.libcxxClang
-            nodejs_22 # `make -C lean test` builds the `quint` that compiles the specs
+            quintNodejs # `make -C lean test` builds the `quint` that compiles the specs
             gnumake
             git # Lake clones Veil and its dependencies
             curl
