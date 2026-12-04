@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 ### Security
 
+- Upgrade `tar` to 8 to address archive extraction vulnerabilities (#2110).
+
 ## v0.35.0 -- 2026-11-27
 
 ### Added
