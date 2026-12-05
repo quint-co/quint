@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `quint verify --backend apalache` reports `failed to read Apalache config: ...` when the file given with `--apalache-config` cannot be read or parsed, instead of crashing with `TypeError: Do not know how to serialize a BigInt` (#2100)
 - Type checking no longer copies a type once for every level of its nesting, which made specs with deeply nested record and sum types several times slower to check
 - Giving `--seed` more than once, e.g. `--seed=1 --seed=2`, is now reported as `--seed can not be specified more than once`, like for other options. Before, the error was `--seed must be a big integer, found: 1,2`
+- A variable or record field named `constructor` works with the Rust backend and `--backend veil`. A name that contains `__proto__` is still refused there, now with an error that names it, such as ``Quint does not support names that contain `__proto__`, rename `x__proto__` ``. Unreadable backend output is reported with its reason instead of `[object Object]`
 
 ### Security
 
