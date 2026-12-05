@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fixed `quint verify --backend veil` reporting `the Veil model checker reported no result` for a long counterexample. Quint keeps only the end of the checker's output, and cut it inside a counterexample longer than what it keeps, 8 Mi characters
+- `quint compile` no longer truncates its output to 64KiB when stdout is a pipe
+- `quint verify --backend apalache` reports `failed to read Apalache config: ...` when the file given with `--apalache-config` cannot be read or parsed, instead of crashing with `TypeError: Do not know how to serialize a BigInt` (#2100)
+- Type checking no longer copies a type once for every level of its nesting, which made specs with deeply nested record and sum types several times slower to check
+- Giving `--seed` more than once, e.g. `--seed=1 --seed=2`, is now reported as `--seed can not be specified more than once`, like for other options. Before, the error was `--seed must be a big integer, found: 1,2`
 
 ### Security
 
