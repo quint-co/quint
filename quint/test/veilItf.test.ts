@@ -124,8 +124,8 @@ describe("reading the Veil model checker's output", () => {
       ),
     }))
     const document = fc.oneof(fc.dictionary(fc.string(), value), fc.array(value))
-    // `parseJsonBig` refuses the key `constructor`, and any key that contains `__proto__`, such as ` __proto__`.
-    const documents = fc.array(document).filter(docs => !/__proto__|"constructor"/.test(JSON.stringify(docs)))
+    // `parseJsonBig` refuses any key that contains `__proto__`, such as ` __proto__`.
+    const documents = fc.array(document).filter(docs => !/__proto__/.test(JSON.stringify(docs)))
     fc.assert(
       fc.property(documents, fc.boolean(), (docs, pretty) => {
         const text = docs.map(d => JSON.stringify(d, null, pretty ? 1 : undefined)).join('\n')

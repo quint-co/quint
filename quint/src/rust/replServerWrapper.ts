@@ -177,7 +177,7 @@ export class ReplServerWrapper {
           this.pendingResponse = null
         }
       } catch (err) {
-        console.error('Failed to parse response from Rust evaluator:', err)
+        console.error(`Failed to parse response from Rust evaluator: ${err}`)
       }
     })
 

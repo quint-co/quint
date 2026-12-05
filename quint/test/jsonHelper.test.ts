@@ -4,32 +4,15 @@ import { describe, it } from 'mocha'
 import { parseJsonBig } from '../src/jsonHelper'
 
 describe('parseJsonBig', () => {
-  it('accepts keys that contain constructor', () => {
-    const parsed = parseJsonBig(
-      '{"vars":["constructorPanicked","myconstructor"],"states":[{"constructorPanicked":false,"myconstructor":1}]}'
-    )
-
-    assert.deepEqual(parsed.vars, ['constructorPanicked', 'myconstructor'])
-    assert.strictEqual(parsed.states[0].constructorPanicked, false)
-    assert.strictEqual(parsed.states[0].myconstructor, 1)
+  it('accepts the key constructor', () => {
+    assert.deepEqual(parseJsonBig('{"states":[{"constructor":false}]}').states[0], { constructor: false })
   })
 
-  it('rejects the exact constructor key', () => {
-    assert.throws(() => parseJsonBig('{"constructor":1}'), /Object contains forbidden constructor property/)
-  })
-
-  it('rejects a nested constructor key', () => {
+  it('rejects a key that contains __proto__, with its name', () => {
     assert.throws(
-      () => parseJsonBig('{"states":[{"constructor":false}]}'),
-      /Object contains forbidden constructor property/
-    )
-  })
-
-  it('rejects __proto__', () => {
-    assert.throws(() => parseJsonBig('{"__proto__":{"admin":true}}'), /Object contains forbidden prototype property/)
-    assert.throws(
-      () => parseJsonBig('{"state":{"__proto__":{"admin":true}}}'),
-      /Object contains forbidden prototype property/
+      () => parseJsonBig('{"states":[{"x__proto__":1}]}'),
+      SyntaxError,
+      'Quint does not support names that contain `__proto__`, rename `x__proto__`'
     )
   })
 
