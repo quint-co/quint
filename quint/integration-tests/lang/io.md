@@ -250,6 +250,20 @@ quint compile --target json ../examples/language-features/booleans.qnt  | jq '.m
 "booleans"
 ```
 
+### Can compile to JSON larger than a pipe buffer
+
+When stdout is a pipe, the whole output must be written before the process exists, not only the first 64KiB.
+
+<!-- !test in compile through a pipe -->
+```
+quint compile --target json ../examples/tutorials/coin.qnt | jq '.main'
+```
+
+<!-- !test out compile through a pipe -->
+```
+"coin"
+```
+
 ### Flattens modules on compile with `--flatten`
 
 <!-- !test in compile flatten=true -->
