@@ -14,6 +14,7 @@ import {
 import { tmpdir } from 'os'
 import { basename, delimiter, dirname, join } from 'path'
 import {
+  OUTPUT_KEPT,
   builtBinary,
   checkerArgs,
   checkerDir,
@@ -27,12 +28,14 @@ import {
   moduleSource,
   proofModulesName,
   pruneCheckers,
+  run,
   specModuleName,
   symbolicSource,
   synthesisSource,
   veilStatus,
   workspaceDir,
 } from '../src/veil'
+import { readOutcome } from '../src/veilItf'
 
 const fixtures = join(__dirname, '..', 'testFixture', 'veil')
 
@@ -331,6 +334,74 @@ describe('reading what Lean reports when it builds a checker', () => {
     assert.isTrue(built.isLeft())
     assert.include(built.value, "an init with 2 branches; Veil's after_init is one program is not supported")
   })
+})
+
+describe('the output collected from a checker', () => {
+  // A progress report, which the checker prints as a line of its own.
+  const progress = JSON.stringify({ status: 'Running...', details: { modelCheck: { metrics: { distinctStates: 7 } } } })
+  let root: string
+
+  before(() => {
+    root = mkdtempSync(join(tmpdir(), 'quint-veil-output-'))
+  })
+
+  after(() => {
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('keeps a result longer than twice the output kept whole', async function () {
+    this.timeout(60_000)
+    const set = { elements: Array.from({ length: 20_000 }, (_, i) => i + 1), $veil: 'set' }
+    const state = (i: number) => ({
+      fields: {
+        fields: [
+          { value: set, name: 's' },
+          { value: i, name: 'x' },
+        ],
+      },
+    })
+    // Each state is longer than 300,000 characters.
+    const states = Array.from({ length: Math.ceil((2 * OUTPUT_KEPT) / 300_000) }, (_, i) => state(i))
+    const result = leanPretty({
+      violation: { violates: ['inv'], kind: 'safety_failure' },
+      trace: { states },
+      result: 'found_violation',
+    })
+    assert.isAbove(result.length, 2 * OUTPUT_KEPT, 'the result is trimmed as it arrives')
+
+    const output = await printed(`${progress}\n${progress}\n${result}\n`)
+
+    const outcome = readOutcome(output, [])
+    assert.equal(outcome.kind, 'violation', outcome.kind === 'error' ? outcome.message.slice(0, 200) : '')
+    assert.equal(outcome.kind === 'violation' ? outcome.states.length : 0, states.length)
+    assert.isTrue(output.endsWith(`${result}\n`), 'the result is kept whole')
+  })
+
+  it('keeps at most twice the output kept of progress, cut where a report starts', async function () {
+    this.timeout(60_000)
+    const reports = Array<string>(Math.ceil((3 * OUTPUT_KEPT) / progress.length)).fill(`${progress}\n`)
+    const result = leanPretty({ result: 'no_violation_found', explored_states: 288 })
+
+    const output = await printed(`${reports.join('')}${result}\n`)
+
+    assert.isAtMost(output.length, 2 * OUTPUT_KEPT)
+    assert.isTrue(output.startsWith(`${progress}\n`), 'the output starts with a whole report')
+    assert.deepEqual(readOutcome(output, []), { kind: 'ok', exploredStates: 288 })
+  })
+
+  /** What `run` collects from a process that prints `text`. */
+  async function printed(text: string): Promise<string> {
+    const file = join(root, 'printed.txt')
+    writeFileSync(file, text)
+    const copy = `process.stdout.write(require('fs').readFileSync(${JSON.stringify(file)}))`
+    return (await run(process.execPath, ['-e', copy], root, process.env, 0)).output
+  }
+
+  /** `value` as Lean's `Json.pretty` lays out the checker's result: over many lines, each indented but the first. */
+  function leanPretty(value: unknown): string {
+    // `JSON.stringify` puts the last closing brace on a line of its own, where Lean ends the last line with it.
+    return JSON.stringify(value, null, 1).replace(/\n}$/, '}')
+  }
 })
 
 describe('the workspace a set of Lean sources is built in', () => {
