@@ -58,7 +58,7 @@ development tooling.
 
 The quickest way to install Quint is using npm.
 
-Install [node/npm](https://nodejs.org/en/download/package-manager) if you don't have it already. Then, open your terminal and run:
+Install [Node.js 22 or later](https://nodejs.org/en/download/package-manager) with npm. Then, open your terminal and run:
 
  ```sh
  npm i @informalsystems/quint -g

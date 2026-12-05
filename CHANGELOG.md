@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 ### Changed
+
+- Quint requires Node.js 22 or later.
+
 ### Deprecated
 ### Removed
 ### Fixed
@@ -16,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Giving `--seed` more than once, e.g. `--seed=1 --seed=2`, is now reported as `--seed can not be specified more than once`, like for other options. Before, the error was `--seed must be a big integer, found: 1,2`
 
 ### Security
+
+- Upgrade `tar` to 8 to address archive extraction vulnerabilities (#2110).
 
 ## v0.35.0 -- 2026-11-27
 
