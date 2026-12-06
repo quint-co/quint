@@ -81,3 +81,55 @@ fn failing_expect_action_returns_qnt508() {
     // Could be either "Cannot continue" or "does not hold" depending on which part fails
     assert!(!result.errors[0].trace.is_empty());
 }
+
+#[test]
+fn failing_sample_seed_reproduces_failure_in_one_sample() {
+    let file_path = Path::new("fixtures/runs.qnt");
+    let test_case = parse_test_from_path(file_path, "sometimesFailsTest").unwrap();
+
+    // Find a starting seed for which the failure is not on the first sample.
+    let result = (0..1000)
+        .map(|s| test_case.execute(Some(s), 100, progress::no_report(), Verbosity::default()))
+        .find(|r| !r.errors.is_empty() && r.nsamples > 1)
+        .expect("expected a failure after the first sample");
+
+    assert_eq!(
+        result.traces[0].seed, result.seed,
+        "trace seed differs from the reported seed"
+    );
+
+    // Re-running from the reported seed must fail on the first sample.
+    let rerun = test_case.execute(
+        Some(result.seed),
+        1,
+        progress::no_report(),
+        Verbosity::default(),
+    );
+    assert_eq!(rerun.errors.len(), 1);
+    assert_eq!(rerun.errors[0].code, "QNT508");
+    assert_eq!(rerun.nsamples, 1);
+    assert_eq!(rerun.seed, result.seed);
+}
+
+#[test]
+fn state_does_not_leak_between_samples() {
+    let file_path = Path::new("fixtures/runs.qnt");
+    let test_case = parse_test_from_path(file_path, "readsUninitializedVarTest").unwrap();
+
+    // Seed 1 assigns a value to `x` in the first sample, and subsequent samples
+    // can never fail if there is a state leak. When state is reset between each
+    // sample, we should expect a 50% failure rate.
+    let result = test_case.execute(Some(1), 10, progress::no_report(), Verbosity::default());
+
+    assert!(
+        result.nsamples > 1,
+        "the first sample failed, so the leak was not exercised"
+    );
+    assert!(
+        result.nsamples < 10,
+        "no sample failed, so x leaked from a previous sample"
+    );
+    assert_eq!(result.errors.len(), 1, "x leaked from a previous sample");
+    assert_eq!(result.errors[0].code, "QNT502");
+    assert_eq!(result.errors[0].message, "Variable x not set");
+}
