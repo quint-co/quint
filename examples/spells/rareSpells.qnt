@@ -106,4 +106,36 @@ module rareSpells {
       assert(toList(Set(), intCompare) == List()),
       assert(toSet(List()) == Set())
   }
+
+  /// The element of a set whose rank is minimal.
+  ///
+  /// When several elements have the same minimal rank, the element that is
+  /// returned is not fixed.
+  ///
+  /// @param __s a non-empty set
+  /// @param __rank a rank function over the elements of `__s`
+  /// @returns an element of `__s` whose rank is minimal; when `__s` is empty,
+  ///   the evaluation fails, as calling `head` on an empty list does
+  pure def pickMin(__s: Set[a], __rank: (a) => int): a = {
+    val __best = __s.fold(List(), (__acc, __e) =>
+      if (__acc.length() == 0)
+        List(__e)
+      else if (__rank(__e) < __rank(__acc.head()))
+        List(__e)
+      else
+        __acc)
+    __best.head()
+  }
+
+  run pickMinTest =
+    val __items = Set(3, 1, 2)
+    val __picked = __items.pickMin((__x) => 10 - __x)
+    val __minRank = __items.map((__x) => 10 - __x).fold(10 - __picked, (__a, __b) => if (__a < __b) __a else __b)
+    all {
+      assert(__items.contains(__picked)),
+      assert(10 - __picked == __minRank),
+      assert(Set(7).pickMin((__x) => __x) == 7),
+      assert(Set(1, 2).contains(Set(1, 2).pickMin((__x) => 0))),
+      assert(Set(3, 1, 2).pickMin((__x) => __x) == 1),
+    }
 }
