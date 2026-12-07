@@ -38,6 +38,7 @@ import {
   checkInduction,
   checkProofs,
   checkSymbolic,
+  checkersKept,
   ensureVeil,
   check as runVeil,
   synthesize,
@@ -142,24 +143,46 @@ export async function verifyWithVeilBackend(
   if (refused !== undefined) {
     return refuse(refused, verifying)
   }
-  const stopping = prev.stoppingObservations.map(i => prev.observations[i])
-  const workspace = await ensureVeil(verbosityLevel)
-  if (workspace.isLeft()) {
-    return refuse(workspace.value, verifying)
+  const withVeil = async (
+    verify: (workspace: VeilWorkspace) => Promise<CLIProcedure<TracingStage>>
+  ): Promise<CLIProcedure<TracingStage>> => {
+    const workspace = await ensureVeil(verbosityLevel)
+    return workspace.isLeft() ? refuse(workspace.value, verifying) : verify(workspace.value)
   }
   if (args.inductiveInvariant) {
-    return verifyInductiveInvariant(prev, verifying, verbosityLevel, workspace.value)
+    return withVeil(workspace => verifyInductiveInvariant(prev, verifying, verbosityLevel, workspace))
   }
   if (args.synthesizeInvariant !== undefined) {
-    return verifySynthesis(prev, verifying, verbosityLevel, workspace.value)
+    return withVeil(workspace => verifySynthesis(prev, verifying, verbosityLevel, workspace))
   }
   if (args.symbolic) {
-    return verifySymbolic(prev, verifying, verbosityLevel, workspace.value)
+    return withVeil(workspace => verifySymbolic(prev, verifying, verbosityLevel, workspace))
   }
   if (checksProofs(args)) {
-    return verifyProofs(prev, verifying, verbosityLevel, workspace.value)
+    return withVeil(workspace => verifyProofs(prev, verifying, verbosityLevel, workspace))
   }
+  // Read before Veil is set up, which takes minutes the first time, so that a value it cannot use fails at once.
+  const kept = checkersKept(process.env.QUINT_VEIL_CHECKERS)
+  if (kept.isLeft()) {
+    return refuse(kept.value, verifying, { status: 'failure' })
+  }
+  return withVeil(workspace => verifyWithModelChecker(prev, verifying, verbosityLevel, workspace, kept.value))
+}
 
+/**
+ * Check the spec of `prev` with Veil's compiled model checker. A check that compiles a checker keeps the `kept`
+ * checkers of `workspace` used last.
+ */
+async function verifyWithModelChecker(
+  prev: CompiledStage,
+  verifying: TracingStage,
+  verbosityLevel: number,
+  workspace: VeilWorkspace,
+  kept: number
+): Promise<CLIProcedure<TracingStage>> {
+  const args = prev.args
+  const stateConstraints: string[] = args.stateConstraints ?? []
+  const stopping = prev.stoppingObservations.map(i => prev.observations[i])
   if (verbosity.hasProgress(verbosityLevel)) {
     console.log(
       chalk.green('[Veil]') + " Running Veil's model checker, which is compiled at the first check of a spec..."
@@ -170,7 +193,7 @@ export async function verifyWithVeilBackend(
   // properties only those of a temporal check, which has a checker of its own.
   const runChecking = (invariants: string[]) => {
     const spec = outputJson({ ...prev, modules: [withoutTemporalProperties(prev.mainModule)], invariants })
-    return runVeil(workspace.value, spec, prev.mainModule.name, 'invariants', stateConstraints, verbosityLevel)
+    return runVeil(workspace, spec, prev.mainModule.name, 'invariants', stateConstraints, kept, verbosityLevel)
   }
   const stated = veilInvariants(prev.invariants)
   const firstPass = [...stated, ...prev.stoppingObservations.map(observationInvariantName)]
@@ -211,11 +234,12 @@ export async function verifyWithVeilBackend(
     }
     const spec = outputJson({ ...prev, modules: [prev.mainModule], invariants: [] })
     const temporal = await runVeil(
-      workspace.value,
+      workspace,
       spec,
       prev.mainModule.name,
       'temporal',
       stateConstraints,
+      kept,
       verbosityLevel
     )
     if (temporal.kind === 'ok' && verbosity.hasProgress(verbosityLevel)) {
