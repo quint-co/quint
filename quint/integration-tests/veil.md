@@ -115,7 +115,9 @@ quint verify --backend veil ./testFixture/apalache/deadlock.qnt
 ### Writes a Lean-escaped invariant name with its original Quint spelling
 
 `safety` is a keyword in Lean's Veil syntax, so the generated Lean declaration is
-named `safety_`. Its user-facing invariant label remains `safety`.
+named `safety_`. Its user-facing invariant label remains `safety`. The helper `same`
+also exercises escaping Veil's internal `st` and `th` binders without colliding with
+`st_` or `th_`.
 
 <!-- !test in round trips an escaped invariant name -->
 ```
@@ -124,9 +126,11 @@ trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/escaped-name.qnt" <<'EOF'
 module escapedName {
   var n: int
+  def same(st: int, st_: int, th: int, th_: int): bool =
+    n == 1 and (st == st_ or th == th_)
   action init = n' = 1
   action step = n' = n
-  invariant safety = n == 0
+  invariant safety = same(0, 1, 0, 1)
 }
 EOF
 quint verify --backend veil --out "$tmp/out.json" "$tmp/escaped-name.qnt" >/dev/null 2>&1
