@@ -28,13 +28,14 @@ namespace Quint.Embed
 open Lean Elab Command Term
 open IR (Ty Row Output TySubst substTy needsInstance isUnit)
 
-/-- Names Veil declares inside every module (`Veil/Frontend/DSL/Module/Names.lean`); a Quint definition
+/-- Names Veil declares inside every module (`Veil/Frontend/DSL/Module/Names.lean`) or binds around
+assertions and ghost definitions (`Veil/Frontend/DSL/Module/Util/Assertions.lean`); a Quint identifier
 that carries one of them gets a trailing `_`. -/
 private def veilNames : List String :=
   ["ActionTag", "Assumptions", "FieldAbstractType", "FieldConcreteType", "Init", "Instantiation",
    "Invariants", "Label", "LocalRProp", "LocalTheoryProp", "Next", "NextAct", "NextStep", "NextTr",
    "Safeties", "State", "Theory", "complete", "distinct", "enumerableTransitionSystem", "pickSource",
-   "relationalTransitionSystem", "initializer", "σ", "ρ", "χ", "init", "step"]
+   "relationalTransitionSystem", "initializer", "σ", "ρ", "χ", "st", "th", "init", "step"]
 
 private def leanKeywords : List String :=
   ("fun let if then else match with do by have show from at in end def theorem structure inductive where " ++
@@ -186,9 +187,16 @@ def Ctx.asCtor (ctx : Ctx) : IR.Expr → Option (String × Option IR.Expr)
   | _ => none
 
 /-- A name of the module for a Quint label or variable, with a trailing `_` when Veil or Lean already
-takes it, or the module does: in `veil module m`, Veil's own `m.Theory` would read as a field of `m`. -/
+takes it, or the module does: in `veil module m`, Veil's own `m.Theory` would read as a field of `m`.
+Names already ending in `_` after a reserved name get an extra `_` to stay injective. -/
 def escaped (s : String) : M String := do
-  pure (if veilNames.contains s || leanKeywords.contains s || s == (← read).main.name then s ++ "_" else s)
+  let base := (s.dropEndWhile (· == '_')).copy
+  let s := if veilNames.contains base || leanKeywords.contains base then s ++ "_" else s
+  let main := (← read).main.name
+  let s := match s.dropPrefix? main with
+    | some rest => if rest.all (· == '_') then s ++ "_" else s
+    | none => s
+  pure s
 
 /-- The Lean identifier of a Quint name, with a state variable read inside an action going to the local
 that holds its value before the step. -/
