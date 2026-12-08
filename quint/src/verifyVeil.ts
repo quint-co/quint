@@ -34,6 +34,7 @@ import { inlineAliasesInType } from './types/aliasInliner'
 import { unreachable } from './util'
 import { verbosity } from './verbosity'
 import {
+  VeilCheck,
   VeilWorkspace,
   checkInduction,
   checkProofs,
@@ -166,22 +167,24 @@ export async function verifyWithVeilBackend(
   if (kept.isLeft()) {
     return refuse(kept.value, verifying, { status: 'failure' })
   }
-  return withVeil(workspace => verifyWithModelChecker(prev, verifying, verbosityLevel, workspace, kept.value))
+  return withVeil(workspace =>
+    verifyWithModelChecker(prev, verifying, verbosityLevel, (spec, what) =>
+      runVeil(workspace, spec, prev.mainModule.name, what, stateConstraints, kept.value, verbosityLevel)
+    )
+  )
 }
 
 /**
- * Check the spec of `prev` with Veil's compiled model checker. A check that compiles a checker keeps the `kept`
- * checkers of `workspace` used last.
+ * Verify with Veil's model checker, which `check` runs on a spec compiled to JSON: the invariants and the
+ * `--observation`s, then the temporal properties, and with `--search-observations` the observations.
  */
-async function verifyWithModelChecker(
+export async function verifyWithModelChecker(
   prev: CompiledStage,
   verifying: TracingStage,
   verbosityLevel: number,
-  workspace: VeilWorkspace,
-  kept: number
+  check: (spec: string, what: VeilCheck) => Promise<VeilOutcome>
 ): Promise<CLIProcedure<TracingStage>> {
   const args = prev.args
-  const stateConstraints: string[] = args.stateConstraints ?? []
   const stopping = prev.stoppingObservations.map(i => prev.observations[i])
   if (verbosity.hasProgress(verbosityLevel)) {
     console.log(
@@ -193,13 +196,19 @@ async function verifyWithModelChecker(
   // properties only those of a temporal check, which has a checker of its own.
   const runChecking = (invariants: string[]) => {
     const spec = outputJson({ ...prev, modules: [withoutTemporalProperties(prev.mainModule)], invariants })
-    return runVeil(workspace, spec, prev.mainModule.name, 'invariants', stateConstraints, kept, verbosityLevel)
+    return check(spec, 'invariants')
   }
   const stated = veilInvariants(prev.invariants)
   const firstPass = [...stated, ...prev.stoppingObservations.map(observationInvariantName)]
   const safety = firstPass.length > 0 || !args.temporal ? await runChecking(firstPass) : undefined
   if (safety?.kind === 'ok' && verbosity.hasProgress(verbosityLevel)) {
-    console.log(chalk.green('[Veil]') + ` Explored ${safety.exploredStates} states.`)
+    const { exploredStates, graph } = safety
+    console.log(
+      chalk.green('[Veil]') +
+        (graph === undefined
+          ? ` Explored ${exploredStates} states.`
+          : ` Explored ${exploredStates} states and ${graph.exploredTransitions} transitions, with a diameter of ${graph.diameter}.`)
+    )
   }
 
   // An `--observation` reached before any invariant is violated ends the run as observed, as in `quint run`, and
@@ -208,7 +217,7 @@ async function verifyWithModelChecker(
   if (stopping.length > 0 && safety !== undefined) {
     if (safety.kind === 'ok') {
       const notObserved = notObservedErr(verbosityLevel, verifying, stopping, unreached, elapsed(startMs))
-      return withFindings(notObserved, { elapsedMs: Date.now() - startMs, exploredStates: safety.exploredStates })
+      return withFindings(notObserved, { elapsedMs: Date.now() - startMs, ...explored(safety) })
     }
     const violatesInvariant = (violates: string[]) => violates.some(v => stated.map(shortName).includes(shortName(v)))
     if (safety.kind === 'violation' && !violatesInvariant(safety.violates)) {
@@ -233,15 +242,7 @@ async function verifyWithModelChecker(
       console.log(chalk.green('[Veil]') + ` Checking temporal properties: ${args.temporal}`)
     }
     const spec = outputJson({ ...prev, modules: [prev.mainModule], invariants: [] })
-    const temporal = await runVeil(
-      workspace,
-      spec,
-      prev.mainModule.name,
-      'temporal',
-      stateConstraints,
-      kept,
-      verbosityLevel
-    )
+    const temporal = await check(spec, 'temporal')
     if (temporal.kind === 'ok' && verbosity.hasProgress(verbosityLevel)) {
       console.log(chalk.green('[Veil]') + ` Explored ${temporal.exploredStates} product states.`)
     }
@@ -273,9 +274,16 @@ async function verifyWithModelChecker(
   )
   return withFindings(searched, {
     elapsedMs: Date.now() - startMs,
-    exploredStates: safety?.kind === 'ok' ? safety.exploredStates : undefined,
+    ...(safety?.kind === 'ok' ? explored(safety) : {}),
     violated: outcome.kind === 'violation' ? violatedBy(outcome, stated, args.temporal) : undefined,
   })
+}
+
+/** What a search of invariants that found no violation explored, as `--out` writes it. */
+function explored(
+  outcome: VeilOutcome & { kind: 'ok' }
+): Pick<TracingStage, 'exploredStates' | 'exploredTransitions' | 'diameter'> {
+  return { exploredStates: outcome.exploredStates, ...outcome.graph }
 }
 
 /** Why the Veil backend refuses the arguments of `prev`, before Veil is set up, if it does. */
@@ -336,6 +344,8 @@ type VeilFindings = Pick<
   TracingStage,
   | 'elapsedMs'
   | 'exploredStates'
+  | 'exploredTransitions'
+  | 'diameter'
   | 'violated'
   | 'inductionChecks'
   | 'proofs'
