@@ -198,6 +198,24 @@ describe('the arguments that the Veil backend refuses before Veil is set up', ()
     )
   })
 
+  it('refuses a number of kept checkers that is not a positive integer, which only the model checker reads', async () => {
+    const saved = { checkers: process.env.QUINT_VEIL_CHECKERS, platform: process.platform }
+    // Veil is not set up on Windows, so a check that read the number only after the setup would fail for that.
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    process.env.QUINT_VEIL_CHECKERS = 'all'
+    try {
+      assert.equal(await refusal({}), 'QUINT_VEIL_CHECKERS must be a positive integer, found: all')
+      assert.include(await refusal({ symbolic: true }), 'does not run on Windows')
+    } finally {
+      Object.defineProperty(process, 'platform', { value: saved.platform })
+      if (saved.checkers === undefined) {
+        delete process.env.QUINT_VEIL_CHECKERS
+      } else {
+        process.env.QUINT_VEIL_CHECKERS = saved.checkers
+      }
+    }
+  })
+
   it('refuses a symbolic check of no invariant', async () => {
     assert.equal(
       await refusal({ symbolic: true, noInvariant: true }),

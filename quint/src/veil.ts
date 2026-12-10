@@ -1,5 +1,6 @@
 /* ----------------------------------------------------------------------------------
  * Copyright 2026 Informal Systems
+ * SPDX-FileCopyrightText: Copyright (c) 2026 vDL Digital Ventures GmbH
  * Licensed under the Apache License, Version 2.0.
  * See LICENSE in the project root for license information.
  * --------------------------------------------------------------------------------- */
@@ -17,8 +18,10 @@
  * model checker into a native binary, and runs the binary, or has Veil's SMT backend
  * check its inductive invariant, search for one with `#updr`, or answer bounded queries
  * about its executions, or checks the theorems of a proof (`veilProofs.ts`).
- * The workspace keeps the binaries used last, under `.lake/quint_checkers`, and a later
- * check of the same spec runs its binary without loading the spec in Lean again.
+ * The binaries are kept under `.lake/quint_checkers`, and a later check of the same spec
+ * runs its binary without loading the spec in Lean again. A check that compiles a binary
+ * deletes all but the ones used last, as many as its `QUINT_VEIL_CHECKERS` says (4 unless
+ * set), so a check with a smaller number deletes binaries that another check kept.
  * A proof is checked against a Lean module that loads the spec, which Lake builds
  * once for the spec and the proof file's options, under `Quint/Cache` in the workspace, and again
  * when the Quint library changes. The other files of the proof are built as modules there too.
@@ -90,8 +93,28 @@ const OUTPUT_KEPT = 8 * 1024 * 1024
 /** The files that pin the workspace's dependencies: Veil, what Veil needs, and Lean. */
 const DEPENDENCY_FILES = ['lakefile.lean', 'lean-toolchain', 'lake-manifest.json']
 
-/** How many compiled checkers a workspace keeps, each of about 100 MB. */
+/**
+ * How many compiled checkers, each of about 100 MB, a check keeps in the workspace when it compiles one, unless
+ * `QUINT_VEIL_CHECKERS` says otherwise.
+ */
 const CHECKERS_KEPT = 4
+
+/**
+ * How many compiled checkers a check keeps in the workspace when it compiles one, given the value of
+ * `QUINT_VEIL_CHECKERS`: that positive integer, or `CHECKERS_KEPT` when the variable is unset or empty. The
+ * workspace is shared, so a later check with a smaller number deletes more of them.
+ *
+ * @returns the number, or why the value is not one
+ */
+export function checkersKept(value: string | undefined): Either<string, number> {
+  if (value === undefined || value === '') {
+    return right(CHECKERS_KEPT)
+  }
+  const kept = Number(value)
+  return /^[0-9]+$/.test(value) && Number.isSafeInteger(kept) && kept > 0
+    ? right(kept)
+    : left(`QUINT_VEIL_CHECKERS must be a positive integer, found: ${value}`)
+}
 
 /**
  * How long after its last use a checker is kept, however many checkers are used after it: a check that found it
@@ -572,7 +595,8 @@ async function elaborate<T>(
 /**
  * Model check a spec compiled to JSON (`quint compile --target json`): its `invariants`,
  * or the temporal properties it defines as `q::temporalProps`, in the states where the
- * definitions of its main module that `stateConstraints` names hold.
+ * definitions of its main module that `stateConstraints` names hold. When the check compiles
+ * the checker, it then deletes the checkers of the workspace beyond the `kept` used last.
  */
 export async function check(
   workspace: VeilWorkspace,
@@ -580,13 +604,14 @@ export async function check(
   moduleName: string,
   what: VeilCheck,
   stateConstraints: string[],
+  kept: number,
   verbosityLevel: number
 ): Promise<VeilOutcome> {
   const source = (spec: string, vars: string) => checkerSource(spec, vars, moduleName, what, stateConstraints)
   const dir = checkerDir(workspace, specJson, source('spec.json', CHECKER_VARIABLES))
   let used = usedChecker(dir)
   if (used === undefined) {
-    const built = await buildChecker(workspace, specJson, source, dir, verbosityLevel)
+    const built = await buildChecker(workspace, specJson, source, dir, kept, verbosityLevel)
     if (built.isLeft()) {
       return { kind: 'error', message: built.value }
     }
@@ -648,7 +673,7 @@ export function checkerDir(workspace: VeilWorkspace, specJson: string, source: s
 
 /**
  * Have Veil build the checker that `source` writes for `specJson`, install it in `dir`, and delete the checkers of
- * the workspace beyond the `CHECKERS_KEPT` used last.
+ * the workspace beyond the `kept` used last.
  *
  * @returns why the checker was not built or installed, if it was not
  */
@@ -657,6 +682,7 @@ async function buildChecker(
   specJson: string,
   source: (specPath: string, variablesPath: string) => string,
   dir: string,
+  kept: number,
   verbosityLevel: number
 ): Promise<Either<string, string>> {
   return elaborate(workspace, specJson, source, verbosityLevel, async (build, variablesPath) => {
@@ -668,7 +694,7 @@ async function buildChecker(
       }
       const installed = await installChecker(built.value.binary, variablesPath, dir)
       if (installed.isRight()) {
-        pruneCheckers(path.dirname(dir), CHECKERS_KEPT)
+        pruneCheckers(path.dirname(dir), kept)
       }
       return installed
     } finally {

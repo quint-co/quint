@@ -15,9 +15,11 @@ import { tmpdir } from 'os'
 import { basename, delimiter, dirname, join } from 'path'
 import {
   builtBinary,
+  check,
   checkerArgs,
   checkerDir,
   checkerSource,
+  checkersKept,
   elanEnv,
   ensureVeil,
   findElan,
@@ -297,6 +299,68 @@ describe('the checker that a check runs', () => {
     pruneCheckers(recent, 1)
 
     assert.sameMembers(readdirSync(recent), ['a', 'b', 'c'])
+  })
+})
+
+describe('how many checkers a check keeps when it compiles one', () => {
+  it('is 4 when QUINT_VEIL_CHECKERS is unset or empty', () => {
+    assert.equal(checkersKept(undefined).value, 4)
+    assert.equal(checkersKept('').value, 4)
+  })
+
+  it('is the positive integer that QUINT_VEIL_CHECKERS gives', () => {
+    assert.equal(checkersKept('1').value, 1)
+    assert.equal(checkersKept('12').value, 12)
+  })
+
+  it('is refused, with the value, when QUINT_VEIL_CHECKERS is anything but a positive integer', () => {
+    for (const value of ['0', '-2', '2.5', '1e3', ' 3', 'four', '99999999999999999999']) {
+      const kept = checkersKept(value)
+      assert.isTrue(kept.isLeft(), value)
+      assert.equal(kept.value, `QUINT_VEIL_CHECKERS must be a positive integer, found: ${value}`)
+    }
+  })
+
+  it('is the number given to the check, which deletes the checkers beyond it once it compiles its own', async function () {
+    // The shell stub of `lake` below requires Linux or macOS.
+    if (process.platform !== 'linux' && process.platform !== 'darwin') {
+      this.skip()
+    }
+    const root = mkdtempSync(join(tmpdir(), 'quint-veil-kept-'))
+    const bin = join(root, 'bin')
+    const checkers = join(root, 'workspace', '.lake', 'quint_checkers')
+    mkdirSync(bin)
+    writeFileSync(join(root, 'checker'), `#!/bin/sh\necho '{"result":"no_violation_found","explored_states":1}'\n`, {
+      mode: 0o755,
+    })
+    // Builds that checker without Lean: it writes the state variables where the Lean file says, and reports the
+    // binary as Veil does.
+    const lake = String.raw`#!/bin/sh
+echo '[]' > "$(sed -n 's/.*(variables := "\([^"]*\)").*/\1/p' "$2")"
+cp "$QUINT_TEST_CHECKER" built
+mkdir -p build
+echo "VEIL_BUILD_ONLY {\"binary\":\"$PWD/built\",\"build_folder\":\"$PWD/build\"}"
+`
+    writeFileSync(join(bin, 'lake'), lake, { mode: 0o755 })
+    for (let i = 0; i < 5; i++) {
+      mkdirSync(join(checkers, `old${i}`), { recursive: true })
+      utimesSync(join(checkers, `old${i}`), 1_000_000 + i, 1_000_000 + i)
+    }
+    const env = { PATH: [bin, '/usr/bin', '/bin'].join(delimiter), QUINT_TEST_CHECKER: join(root, 'checker') }
+    const workspace = { dir: join(root, 'workspace'), env, library: '58c29764b4549839' }
+    try {
+      const outcome = await check(workspace, '{"modules":[]}', 'm', 'invariants', [], 2, 0)
+
+      assert.deepEqual(outcome, { kind: 'ok', exploredStates: 1 })
+      const remaining = readdirSync(checkers)
+      assert.lengthOf(remaining, 2, 'the new checker and the one used last before it')
+      assert.deepEqual(
+        remaining.filter(name => name.startsWith('old')),
+        ['old4']
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 
