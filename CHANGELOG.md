@@ -8,11 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## UNRELEASED
 
 ### Added
+
+- `quint verify --backend veil --mbt` writes `mbt::actionTaken` and `mbt::nondetPicks` in each state of a counterexample to an invariant, and of an execution that reaches an `--observation`, as `quint run --mbt` writes them. A lasso, the counterexample to a `--temporal` property that ends in a loop, gets neither. Other backends refuse `--mbt`, and so does the Veil backend for a `nondet` of a polymorphic type
+
 ### Changed
 ### Deprecated
 ### Removed
 ### Fixed
 
+- `quint verify --backend veil` fails with `found an execution that reaches <observations>, which could not be read: <reason>` when it cannot read the execution that reaches an `--observation`, as it fails for a counterexample to an invariant. Before, it reported the observation as reached, printed no trace and wrote no `--out-itf` file
 - `quint compile` no longer truncates its output to 64KiB when stdout is a pipe
 - `quint verify --backend apalache` reports `failed to read Apalache config: ...` when the file given with `--apalache-config` cannot be read or parsed, instead of crashing with `TypeError: Do not know how to serialize a BigInt` (#2100)
 - Type checking no longer copies a type once for every level of its nesting, which made specs with deeply nested record and sum types several times slower to check

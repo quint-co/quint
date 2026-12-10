@@ -403,6 +403,11 @@ const verifyCmd = {
         desc: 'output the trace in the Informal Trace Format to file, e.g., out.itf.json (suppresses all console output)',
         type: 'string',
       })
+      .option('mbt', {
+        desc: '(experimental) with --backend veil, whether to produce metadata to be used by model-based testing',
+        type: 'boolean',
+        default: false,
+      })
       .option('max-steps', {
         desc: 'the maximum number of steps in every trace',
         type: 'number',

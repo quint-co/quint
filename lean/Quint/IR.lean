@@ -222,6 +222,10 @@ structure Output where
   /-- The module and the name each shared definition is declared with (`Output.resolve`), by its name in
   the module `Output.resolve` makes. -/
   origins : Std.HashMap String (String × String) := {}
+  /-- The name each definition and each local is declared with, as the lookup table has it, by its id,
+  when the module `Output.resolve` makes names it otherwise: `a::bump` for the action `bump` of an
+  instance `as a`, or `k_12` for a `nondet k` whose name another definition takes. -/
+  declaredNames : Std.HashMap Nat String := {}
 
 /-- The module `main` names. -/
 def Output.mainModule (o : Output) : Except String Module :=

@@ -1,5 +1,6 @@
 /* ----------------------------------------------------------------------------------
  * Copyright 2026 Informal Systems
+ * SPDX-FileCopyrightText: Copyright (c) 2026 vDL Digital Ventures GmbH
  * Licensed under the Apache License, Version 2.0.
  * See LICENSE in the project root for license information.
  * --------------------------------------------------------------------------------- */
@@ -23,7 +24,7 @@
 
 import { Either, left, merge, right } from '@sweet-monads/either'
 import JSONbig from 'json-bigint'
-import { ItfState, ItfTrace, ItfValue } from './itf'
+import { ACTION_TAKEN, ItfState, ItfTrace, ItfValue, NONDET_PICKS } from './itf'
 import { parseJsonBig } from './jsonHelper'
 import { QuintType, Row } from './ir/quintTypes'
 import { unreachable } from './util'
@@ -31,13 +32,20 @@ import { LeanMessage, STANDARD_AXIOMS, jsonMessage } from './veilProofs'
 
 /**
  * The outcome of one run of the checker, from its last document. A counterexample's states
- * hold the fields of `variables`. The counterexample to a temporal property is a lasso:
- * `loop` is the index of the state its last state steps back to, from which the execution
- * repeats forever.
+ * hold the fields of `variables`, and `actions` says what the simulator records of their steps. The
+ * counterexample to a temporal property is a lasso: `loop` is the index of the state its last state
+ * steps back to, from which the execution repeats forever.
  */
 export type VeilOutcome =
   | { kind: 'ok'; exploredStates: number }
-  | { kind: 'violation'; violates: string[]; states: VeilState[]; variables: VeilVariable[]; loop?: number }
+  | {
+      kind: 'violation'
+      violates: string[]
+      states: VeilState[]
+      variables: VeilVariable[]
+      actions?: VeilActions
+      loop?: number
+    }
   | { kind: 'error'; message: string }
 
 /**
@@ -52,6 +60,36 @@ export interface VeilVariable {
 }
 
 /**
+ * What `quint run --mbt` records of the steps of the module the Quint library for Lean declares, as
+ * `quint_module (actions := …)` writes it: the names of every `nondet` of the initializer and the step,
+ * which `mbt::nondetPicks` has a field for, each branch of the initializer, by the index `after_init`
+ * picks it by, and each action, by its label. The file holds the labels in a list, so that no name of
+ * the spec is a key of a JSON object.
+ */
+export interface VeilActions {
+  readonly nondets: string[]
+  readonly init: VeilStep[]
+  readonly labels: ReadonlyMap<string, VeilStep>
+}
+
+/** What the simulator records of a step: the action taken, empty when it took none, and the `nondet`s it picks. */
+export interface VeilStep {
+  readonly action: string
+  readonly picks: VeilPick[]
+}
+
+/**
+ * A `nondet` that a step picks: its name, the local that picks it in the module's action, as a counterexample's
+ * choices name it, and the id of its definition, whose type the compiled spec infers. The local is the name and the
+ * id, `k~12`, so that no two picks of a step share it.
+ */
+export interface VeilPick {
+  readonly name: string
+  readonly leanName: string
+  readonly id: bigint
+}
+
+/**
  * How the checker writes a value: by Veil's `Display`, as a trace's states are, or by `ToJson`, as a
  * lasso's are, which the Quint library for Lean gives the shape of `Display` for the records and
  * variants it generates. The two differ in a string, written as itself rather than as a Lean string
@@ -59,10 +97,16 @@ export interface VeilVariable {
  */
 export type VeilEncoding = 'display' | 'json'
 
-/** A state of a counterexample: the value of each field of the module, by field name. */
+/**
+ * A state of a counterexample: the value of each field of the module, by field name. In a counterexample to an
+ * invariant, also the transition that reached it, `after_init` or the label of an action, and the value that
+ * each local of the action picked, by its name.
+ */
 export interface VeilState {
   readonly fields: ReadonlyMap<string, unknown>
   readonly encoding: VeilEncoding
+  readonly transition?: string
+  readonly choices?: ReadonlyMap<string, unknown>
 }
 
 /**
@@ -132,8 +176,7 @@ export function readOutcome(output: string, variables: VeilVariable[], ended?: s
     if (violation.kind === 'safety_failure') {
       const trace = isObject(result.trace) ? result.trace : {}
       const states = Array.isArray(trace.states) ? trace.states : []
-      const read = states.map(s => stateOf(isObject(s) ? s.fields : undefined))
-      return { kind: 'violation', violates, states: read, variables }
+      return { kind: 'violation', violates, states: states.map(traceStateOf), variables }
     }
     if (violation.kind === 'liveness_failure') {
       // `stem` ends at the state `q` the cycle closes at, and `loop` is `q` followed by the cycle, which
@@ -386,30 +429,143 @@ export function readVariables(text: string): Either<string, VeilVariable[]> {
     : left(`unreadable state variables from the Quint library for Lean: ${text.slice(0, 2000)}`)
 }
 
+/** The actions in `text`, the file that `quint_module (actions := …)` writes. */
+export function readActions(text: string): Either<string, VeilActions> {
+  let doc: unknown
+  try {
+    doc = parseJsonBig(text, { nativeBigInt: true })
+  } catch (e) {
+    return left(`unreadable actions from the Quint library for Lean: ${e}`)
+  }
+  const unreadable = left<string, VeilActions>(
+    `unreadable actions from the Quint library for Lean: ${text.slice(0, 2000)}`
+  )
+  if (!isObject(doc) || !Array.isArray(doc.nondets) || !Array.isArray(doc.init) || !Array.isArray(doc.labels)) {
+    return unreadable
+  }
+  const nondets = doc.nondets.filter((n): n is string => typeof n === 'string')
+  const init = doc.init.flatMap(s => stepOf(s) ?? [])
+  const labels = doc.labels.flatMap(s => {
+    const step = stepOf(s)
+    return step === undefined || !isObject(s) || typeof s.label !== 'string' ? [] : [[s.label, step] as const]
+  })
+  const complete =
+    nondets.length === doc.nondets.length && init.length === doc.init.length && labels.length === doc.labels.length
+  return complete ? right({ nondets, init, labels: new Map(labels) }) : unreadable
+}
+
+/** A step as `quint_module (actions := …)` writes it, if `value` is one. */
+function stepOf(value: unknown): VeilStep | undefined {
+  if (!isObject(value) || typeof value.action !== 'string' || !Array.isArray(value.picks)) {
+    return undefined
+  }
+  const picks = value.picks.flatMap(p =>
+    isObject(p) && typeof p.name === 'string' && typeof p.leanName === 'string' && isId(p.id)
+      ? [{ name: p.name, leanName: p.leanName, id: BigInt(p.id) }]
+      : []
+  )
+  return picks.length === value.picks.length ? { action: value.action, picks } : undefined
+}
+
+/**
+ * What a counterexample to an invariant needs to be written as `quint run --mbt` writes a trace: what the
+ * simulator records of the module's steps, and the type of each `nondet` they pick, by the id of its definition.
+ */
+export interface VeilMbt {
+  readonly actions: VeilActions
+  readonly types: ReadonlyMap<bigint, QuintType>
+}
+
 /**
  * A counterexample as an ITF trace over the state variables `vars`, each given with
- * its Quint type, in the order of the trace.
+ * its Quint type, in the order of the trace. With `mbt`, each state also has the action
+ * taken and the nondeterministic picks of the step that reached it, as `quint run --mbt` writes them.
  */
-export function toItfTrace(states: VeilState[], vars: [VeilVariable, QuintType][]): Either<string, ItfTrace> {
+export function toItfTrace(
+  states: VeilState[],
+  vars: [VeilVariable, QuintType][],
+  mbt?: VeilMbt
+): Either<string, ItfTrace> {
   return merge(
-    states.map((state, index) =>
-      merge(
-        vars.map(([v, type]) => {
+    states.map((state, index) => {
+      const values = merge(
+        vars.map(([v, type]): Either<string, [string, ItfValue]> => {
           const value = state.fields.get(v.field)
           if (value === undefined) {
             return left(`state ${index} of the counterexample has no field for ${v.name}`)
           }
-          return toItfValue(value, type, state.encoding).mapLeft(e => `${v.name} in state ${index}: ${e}`)
+          return toItfValue(value, type, state.encoding)
+            .map((itf): [string, ItfValue] => [v.name, itf])
+            .mapLeft(e => `${v.name} in state ${index}: ${e}`)
         })
-      ).map((values): ItfState => {
-        const itfState: ItfState = { '#meta': { index } }
-        vars.forEach(([v], i) => {
-          itfState[v.name] = values[i]
-        })
-        return itfState
+      )
+      const metadata: Either<string, [string, ItfValue][]> =
+        mbt === undefined ? right([]) : mbtValues(state, mbt).mapLeft(e => `state ${index}: ${e}`)
+      return values.chain(vs =>
+        metadata.map((md): ItfState => ({ '#meta': { index }, ...Object.fromEntries([...vs, ...md]) }))
+      )
+    })
+  ).map(itfStates => ({
+    vars: [...vars.map(([v]) => v.name), ...(mbt === undefined ? [] : [ACTION_TAKEN, NONDET_PICKS])],
+    states: itfStates,
+  }))
+}
+
+/**
+ * The action taken and the nondeterministic picks of the step that reached `state`, as `quint run --mbt` writes
+ * them: a pick is `Some` of its value, and a `nondet` the step did not pick, or picked before the last alternative
+ * of an `any` started, is `None`.
+ */
+function mbtValues(state: VeilState, mbt: VeilMbt): Either<string, [string, ItfValue][]> {
+  return stepTaken(state, mbt.actions).chain(step =>
+    merge(
+      step.picks.map(p => {
+        const value = state.choices?.get(p.leanName)
+        const type = mbt.types.get(p.id)
+        if (value === undefined) {
+          return left<string, [string, ItfValue]>(`the counterexample has no pick of ${p.name}`)
+        }
+        if (type === undefined) {
+          return left<string, [string, ItfValue]>(`no type inferred for ${p.name}`)
+        }
+        return toItfValue(value, type, state.encoding)
+          .map((v): [string, ItfValue] => [p.name, v])
+          .mapLeft(e => `the pick of ${p.name}: ${e}`)
       })
-    )
-  ).map(itfStates => ({ vars: vars.map(([v]) => v.name), states: itfStates }))
+    ).map((picked): [string, ItfValue][] => {
+      // Of two picks of one name, the simulator keeps the one whose scope ends last, which `picks` lists last. An
+      // action called twice picks into one local twice, and the choices keep the later pick, whose scope ends last.
+      const values = new Map(picked)
+      const none: ItfValue = { tag: 'None', value: { '#tup': [] } }
+      const nondetPicks = Object.fromEntries(
+        mbt.actions.nondets.map((n): [string, ItfValue] => {
+          const value = values.get(n)
+          return [n, value === undefined ? none : { tag: 'Some', value }]
+        })
+      )
+      return [
+        [ACTION_TAKEN, step.action],
+        [NONDET_PICKS, nondetPicks],
+      ]
+    })
+  )
+}
+
+/**
+ * The choice that `after_init` picks a branch of the initializer by, when it has several (`initBranchLocal` of the
+ * Quint library for Lean), named so that no name of the spec takes it.
+ */
+const INIT_BRANCH = 'init~branch'
+
+/** The step of `actions` that reached `state`: a branch of the initializer, or the action of its label. */
+function stepTaken(state: VeilState, actions: VeilActions): Either<string, VeilStep> {
+  if (state.transition === 'after_init') {
+    const branch = actions.init.length === 1 ? 0 : Number(state.choices?.get(INIT_BRANCH))
+    const step = actions.init[branch]
+    return step === undefined ? left(`the counterexample does not say which branch of init it took`) : right(step)
+  }
+  const step = state.transition === undefined ? undefined : actions.labels.get(state.transition)
+  return step === undefined ? left(`no action of the spec is known by the label ${state.transition}`) : right(step)
 }
 
 /** A value as the checker writes it in `encoding`, read back at Quint type `type`. */
@@ -588,6 +744,23 @@ export function leanString(literal: string): Either<string, string> {
 function stateOf(record: unknown): VeilState {
   const fields = isObject(record) && Array.isArray(record.fields) ? record.fields.filter(isObject) : []
   return { fields: new Map(fields.map(f => [unguillemet(String(f.name)), f.value])), encoding: 'display' }
+}
+
+/**
+ * A state of a counterexample to an invariant: the record of the module's fields, the transition that reached it,
+ * `after_init` or a label, and its choices, each named by the local that picked it, with spaces around it.
+ */
+function traceStateOf(state: unknown): VeilState {
+  const s = isObject(state) ? state : {}
+  const t = s.transition
+  const transition =
+    typeof t === 'string' ? t : isObject(t) && typeof t.name === 'string' ? unguillemet(t.name) : undefined
+  const choices = Array.isArray(s.choices) ? s.choices.filter(isObject) : []
+  return {
+    ...stateOf(s.fields),
+    transition,
+    choices: new Map(choices.map(c => [unguillemet(String(c.name).trim()), c.value])),
+  }
 }
 
 /** A state of a lasso, which Veil writes as the `ToJson` of the module's state: field names to values. */

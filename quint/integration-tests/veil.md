@@ -159,6 +159,131 @@ error: found a counterexample
 [["n"],["1","2","3","4","5"]]
 ```
 
+### `--mbt` writes the action taken and the picks of each step, as `quint run --mbt` does
+
+In [mbt.qnt](../testFixture/veil/mbt.qnt), the only shortest execution to
+`n == 3` starts with `initOne` and adds 2, which `nondet k` picks.
+
+<!-- !test in writes mbt metadata -->
+```
+quint verify --backend veil --mbt --out-itf mbt.itf.json --invariant belowThree ./testFixture/veil/mbt.qnt > /dev/null 2>&1
+jq -c '.vars, (.states[] | [.n."#bigint", ."mbt::actionTaken", ."mbt::nondetPicks".k])' mbt.itf.json
+rm ./mbt.itf.json
+```
+
+<!-- !test out writes mbt metadata -->
+```
+["n","last","mbt::actionTaken","mbt::nondetPicks"]
+["1","initOne",{"tag":"None","value":{"#tup":[]}}]
+["3","add",{"tag":"Some","value":{"#bigint":"2"}}]
+```
+
+### `--mbt` names an action as its module declares it
+
+In [mbt_names.qnt](../testFixture/veil/mbt_names.qnt), the step takes the
+actions of an instance `as c`, which `quint run --mbt` records as `constructor`
+and `__proto__`, and the only shortest execution to `c::n == 2` takes
+`constructor` twice. A check without `--mbt` finds the same counterexample.
+
+<!-- !test in mbt names actions as declared -->
+```
+quint verify --backend veil --mbt --out-itf names.itf.json --invariant notTwo ./testFixture/veil/mbt_names.qnt > /dev/null 2>&1
+jq -c '.states[] | [."mbt::actionTaken", ."mbt::nondetPicks".toString]' names.itf.json
+rm ./names.itf.json
+quint verify --backend veil --invariant notTwo ./testFixture/veil/mbt_names.qnt 2>&1 | grep '^error'
+```
+
+<!-- !test out mbt names actions as declared -->
+```
+["init",{"tag":"None","value":{"#tup":[]}}]
+["constructor",{"tag":"Some","value":{"#bigint":"1"}}]
+["constructor",{"tag":"Some","value":{"#bigint":"1"}}]
+error: found a counterexample
+```
+
+### `--mbt` tells apart picks that share a name
+
+In [mbt_picks.qnt](../testFixture/veil/mbt_picks.qnt), the only shortest
+execution to `x == 28` starts with the branch of `init` that picks 7 for a
+`nondet` named `initBranch`. Its step picks a string `k`, then an integer `k`
+whose scope holds a call of an action that picks its own `k`. The simulator
+records each pick when its scope ends, so it keeps the outer integer's, 1.
+
+<!-- !test in mbt tells picks apart -->
+```
+quint verify --backend veil --mbt --out-itf picks.itf.json --invariant not28 ./testFixture/veil/mbt_picks.qnt > /dev/null 2>&1
+jq -c '.states[] | [.x."#bigint", ."mbt::actionTaken", ."mbt::nondetPicks"]' picks.itf.json
+rm ./picks.itf.json
+```
+
+<!-- !test out mbt tells picks apart -->
+```
+["7","initPicked",{"initBranch":{"tag":"Some","value":{"#bigint":"7"}},"k":{"tag":"None","value":{"#tup":[]}}}]
+["28","step",{"initBranch":{"tag":"None","value":{"#tup":[]}},"k":{"tag":"Some","value":{"#bigint":"1"}}}]
+```
+
+### `--mbt` records each pick as its scope ends
+
+In [mbt_scopes.qnt](../testFixture/veil/mbt_scopes.qnt), the only shortest
+execution to the state that `inv` rules out takes three steps of
+`advanceOrJump` and `bumpBoth`. `advanceOrJump` picks `v`, whose scope holds an
+`any`. Its second alternative enters no action, so the action taken is empty,
+and picks a `nondet` named like the action `advance`. Its first alternative
+takes `advance`. Both record `v`, whose scope ends after the `any`.
+`bumpBoth` bumps two instances of one module, which each pick a `d`: the
+simulator keeps the pick of `b`, whose scope ends last. Below, each pick is its
+integer, or `null` for `None`.
+
+<!-- !test in mbt records picks as scopes end -->
+```
+quint verify --backend veil --mbt --out-itf scopes.itf.json --invariant inv ./testFixture/veil/mbt_scopes.qnt > /dev/null 2>&1
+jq -c '.states[] | [.x."#bigint", ."mbt::actionTaken", (."mbt::nondetPicks" | map_values(.value."#bigint"))]' scopes.itf.json
+rm ./scopes.itf.json
+```
+
+<!-- !test out mbt records picks as scopes end -->
+```
+["0","init",{"advance":null,"d":null,"v":null,"w":null}]
+["14","",{"advance":"10","d":null,"v":"4","w":null}]
+["19","advance",{"advance":null,"d":null,"v":"4","w":"1"}]
+["19","bumpBoth",{"advance":null,"d":"20","v":null,"w":null}]
+```
+
+### `--mbt` writes no metadata in a lasso
+
+The checker of temporal properties does not say which action took each step.
+
+<!-- !test in no mbt metadata in a lasso -->
+```
+quint verify --backend veil --mbt --out-itf lasso.itf.json --temporal eventuallyZero ./testFixture/apalache/temporalTest.qnt > /dev/null 2>&1
+jq -c '[.vars, .loop]' lasso.itf.json
+rm ./lasso.itf.json
+```
+
+<!-- !test out no mbt metadata in a lasso -->
+```
+[["n"],0]
+```
+
+### `--mbt` is refused where no model checker writes a counterexample, or a pick cannot be read
+
+The `nondet w` of [mbt_poly.qnt](../testFixture/veil/mbt_poly.qnt) is in a
+polymorphic action, so its inferred type is a type variable.
+
+<!-- !test in mbt refused -->
+```
+quint verify --backend tlc --mbt --invariant belowThree ./testFixture/veil/mbt.qnt 2>&1 | grep '^error'
+quint verify --backend veil --symbolic --mbt --invariant belowThree ./testFixture/veil/mbt.qnt 2>&1 | grep '^error'
+quint verify --backend veil --mbt --invariant belowTwo ./testFixture/veil/mbt_poly.qnt 2>&1 | grep '^error'
+```
+
+<!-- !test out mbt refused -->
+```
+error: --mbt applies only to --backend veil
+error: --mbt cannot be combined with --symbolic
+error: --mbt cannot write the picks of nondet w in action touch: Quint infers a polymorphic type for w, and the Veil backend reads each pick at the type of its nondet
+```
+
 ## Observations
 
 These tests use [properties.qnt](../testFixture/simulator/properties.qnt), in
