@@ -16,7 +16,7 @@ import chalk from 'chalk'
 import { QuintEx, QuintModule } from './ir/quintIr'
 import { ApalacheResult, ServerEndpoint, connect, createConfig, fetchApalache } from './apalache'
 import { TlcResult, loadTlcConfig, verify as runTlc } from './tlc'
-import { compileToTlaplus } from './compileToTlaplus'
+import { apalacheSpecJson, compileToTlaplus } from './compileToTlaplus'
 import { convertInit } from './ir/initToPredicate'
 import { CLIProcedure, CompiledStage, TracingStage } from './cliCommands'
 import {
@@ -24,7 +24,6 @@ import {
   elapsed,
   maybePrintObservationReachability,
   notObservedErr,
-  outputJson,
   printInductiveInvariantProgress,
   processApalacheResult,
   processObservedResult,
@@ -69,16 +68,15 @@ export async function verifyWithTlcBackend(
   }
 
   const verifyingFlat = { ...prev, modules: [mainModule.value] }
-  const parsedSpec = outputJson(verifyingFlat)
 
   if (verbosity.hasProgress(verbosityLevel)) {
     console.log(chalk.green('[TLC]') + ' Compiling to TLA+ (via Apalache)...')
   }
 
-  const tlaResult = await compileToTlaplus(args.serverEndpoint, args.apalacheVersion, parsedSpec, verbosityLevel)
+  const tlaResult = await compileToTlaplus(args.serverEndpoint, args.apalacheVersion, verifyingFlat, verbosityLevel)
 
   if (tlaResult.isLeft()) {
-    return cliErr('error', { ...verifying, errors: tlaResult.value.errors })
+    return cliErr(tlaResult.value.explanation, { ...verifying, errors: tlaResult.value.errors })
   }
 
   const tlcRuntimeConfig = loadTlcConfig(args.tlcConfig)
@@ -255,7 +253,7 @@ export async function verifyWithApalacheBackend(
   const loadedConfig = loadedConfigResult.value
 
   const verifyingFlat = { ...prev, modules: [prev.mainModule] }
-  const parsedSpec = outputJson(verifyingFlat)
+  const parsedSpec = apalacheSpecJson(verifyingFlat)
 
   const invariantsList = prev.invariants
   const invariantsString = invariantsList.join(' and ')
