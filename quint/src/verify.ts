@@ -1,5 +1,6 @@
 /* ----------------------------------------------------------------------------------
  * Copyright 2025 Informal Systems
+ * SPDX-FileCopyrightText: Copyright (c) 2026 vDL Digital Ventures GmbH
  * Licensed under the Apache License, Version 2.0.
  * See LICENSE in the project root for license information.
  * --------------------------------------------------------------------------------- */
@@ -24,7 +25,6 @@ import {
   elapsed,
   maybePrintObservationReachability,
   notObservedErr,
-  outputJson,
   printInductiveInvariantProgress,
   processApalacheResult,
   processObservedResult,
@@ -32,6 +32,7 @@ import {
 } from './cliReporting'
 import {
   PLACEHOLDERS,
+  apalacheInputJson,
   declaredProperties,
   guessMainModule,
   loadApalacheConfig,
@@ -68,14 +69,16 @@ export async function verifyWithTlcBackend(
     })
   }
 
-  const verifyingFlat = { ...prev, modules: [mainModule.value] }
-  const parsedSpec = outputJson(verifyingFlat)
+  const parsedSpec = apalacheInputJson(prev, mainModule.value)
+  if (parsedSpec.isLeft()) {
+    return left(parsedSpec.value)
+  }
 
   if (verbosity.hasProgress(verbosityLevel)) {
     console.log(chalk.green('[TLC]') + ' Compiling to TLA+ (via Apalache)...')
   }
 
-  const tlaResult = await compileToTlaplus(args.serverEndpoint, args.apalacheVersion, parsedSpec, verbosityLevel)
+  const tlaResult = await compileToTlaplus(args.serverEndpoint, args.apalacheVersion, parsedSpec.value, verbosityLevel)
 
   if (tlaResult.isLeft()) {
     return cliErr('error', { ...verifying, errors: tlaResult.value.errors })
@@ -254,8 +257,11 @@ export async function verifyWithApalacheBackend(
   }
   const loadedConfig = loadedConfigResult.value
 
-  const verifyingFlat = { ...prev, modules: [prev.mainModule] }
-  const parsedSpec = outputJson(verifyingFlat)
+  const parsedSpecResult = apalacheInputJson(prev, prev.mainModule)
+  if (parsedSpecResult.isLeft()) {
+    return left(parsedSpecResult.value)
+  }
+  const parsedSpec = parsedSpecResult.value
 
   const invariantsList = prev.invariants
   const invariantsString = invariantsList.join(' and ')
