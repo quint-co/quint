@@ -383,6 +383,8 @@ const pickOutputStage = (stage: ProcedureStage) =>
     'invariants',
     'violated',
     'exploredStates',
+    'exploredTransitions',
+    'diameter',
     'elapsedMs',
     'reached',
     'inductionChecks',
