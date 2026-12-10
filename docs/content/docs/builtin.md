@@ -301,6 +301,10 @@ Signature: `pure def allListsUpTo: (Set[a], int) => Set[List[a]]`
 
 `s.allListsUpTo(l)` is the set of all lists of elements in `s` with length <= `l`
 
+Apalache needs `l` to be a constant: it rejects a length that depends on a state
+variable, with `Expected a constant integer range`. TLC and the simulator accept
+any length.
+
 ```quint
 assert(Set(1, 2).allListsUpTo(1) == Set([], [1], [2]))
 assert(Set(1).allListsUpTo(2) == Set([], [1], [1, 1]))

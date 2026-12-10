@@ -1067,6 +1067,94 @@ quint verify --backend tlc --main=notes --temporal=rareWorldResilientViolated ./
 error: found a counterexample
 ```
 
+## Built-ins that Apalache does not implement
+
+[quintDefinedBuiltins.qnt](../testFixture/apalache/quintDefinedBuiltins.qnt)
+uses `allListsUpTo`, `getOnlyElement`, `foldr` and `q::debug`, in the main
+module and in a module that it imports as an instance. `quint verify` replaces
+them with Quint definitions (#1568), and `agree` states the values that the
+simulator's built-ins give. `byNameAgrees` passes `getOnlyElement` by name,
+which the simulator does not implement. The main module also defines names that
+the Quint definitions use for their parameters.
+
+### Apalache checks the built-ins defined in Quint
+
+<!-- !test check apalache quint-defined builtins -->
+```
+quint verify --invariant=agree,byNameAgrees --max-steps=2 ./testFixture/apalache/quintDefinedBuiltins.qnt
+```
+
+### Apalache checks an inductive invariant that uses `allListsUpTo` (#1840)
+
+<!-- !test check apalache quint-defined builtins inductive invariant -->
+```
+quint verify --inductive-invariant=inLists ./testFixture/apalache/quintDefinedBuiltins.qnt
+```
+
+### Apalache finds a violation that depends on the definition of `foldr`
+
+<!-- !test in apalache quint-defined foldr violation -->
+```
+quint verify --invariant=foldrIsFoldl --max-steps=0 ./testFixture/apalache/quintDefinedBuiltins.qnt
+```
+
+<!-- !test exit 1 -->
+<!-- !test err apalache quint-defined foldr violation -->
+```
+error: found a counterexample
+```
+
+### TLC checks the built-ins defined in Quint
+
+<!-- !test check TLC quint-defined builtins -->
+```
+quint verify --backend tlc --invariant=agree,byNameAgrees --max-steps=2 ./testFixture/apalache/quintDefinedBuiltins.qnt
+```
+
+### The simulator's built-ins give the same values
+
+<!-- !test check simulator agrees with quint-defined builtins -->
+```
+quint run --invariant=agree --max-samples=10 --max-steps=2 ./testFixture/apalache/quintDefinedBuiltins.qnt
+```
+
+### The TLA+ output holds the definitions
+
+<!-- !test in compile quint-defined builtins to TLA+ -->
+```
+quint compile --target tlaplus ./testFixture/apalache/quintDefinedBuiltins.qnt \
+  | sed -n 's/^\(q_[A-Za-z]*\)(.*/\1/p'
+```
+
+<!-- !test out compile quint-defined builtins to TLA+ -->
+```
+q_allListsUpTo
+q_getOnlyElement
+q_foldr
+q_debugValue
+```
+
+### A user definition with the name of a Quint definition is reported
+
+<!-- !test in reserved name of a quint-defined builtin -->
+```
+quint verify --invariant=inv ./testFixture/apalache/reservedBuiltinName.qnt 2> >(sed -E 's#(/[^ ]*/)testFixture/apalache/reservedBuiltinName.qnt#HOME/reservedBuiltinName.qnt#g' >&2)
+```
+
+<!-- !test exit 1 -->
+<!-- !test err reserved name of a quint-defined builtin -->
+```
+error: [QNT101] Conflicting definitions found for name 'q::foldr' in module 'reservedBuiltinName'. The prefix 'q::' is reserved for Quint's own definitions.
+
+ Error [QNT101]: Conflicting definitions found for name 'q::foldr' in module 'reservedBuiltinName'. The prefix 'q::' is reserved for Quint's own definitions.
+
+  at HOME/reservedBuiltinName.qnt:5:12
+  5:   pure def q::foldr(l: List[int]): int = 0
+                ^^^^^^^^
+
+error: Failed to define built-ins for Apalache
+```
+
 ## Invariant and observation definitions
 
 These tests use [properties.qnt](../testFixture/simulator/properties.qnt), in

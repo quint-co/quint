@@ -72,6 +72,7 @@ import {
   writeToJson,
 } from './cliReporting'
 import {
+  apalacheInputJson,
   declaredProperties,
   deriveVerbosity,
   getInvariants,
@@ -908,16 +909,19 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
     })
   }
 
-  const parsedSpecJson = outputJson({ ...compiled, modules: [main.value], table: compiled.table })
   switch (target) {
     case 'json':
-      process.stdout.write(parsedSpecJson)
+      process.stdout.write(outputJson({ ...compiled, modules: [main.value], table: compiled.table }))
       return right(compiled)
     case 'tlaplus': {
+      const parsedSpecJson = apalacheInputJson(compiled, main.value)
+      if (parsedSpecJson.isLeft()) {
+        return left(parsedSpecJson.value)
+      }
       const toTlaResult = await compileToTlaplus(
         args.serverEndpoint,
         args.apalacheVersion,
-        parsedSpecJson,
+        parsedSpecJson.value,
         verbosityLevel
       )
       return toTlaResult
