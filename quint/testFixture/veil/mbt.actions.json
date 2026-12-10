@@ -1,0 +1,1 @@
+{"init":[{"action":"initZero","picks":[]},{"action":"initOne","picks":[]}],"labels":[{"action":"add","label":"add","picks":[{"id":53,"leanName":"k~53","name":"k"}]},{"action":"reset","label":"reset","picks":[]}],"nondets":["k"]}

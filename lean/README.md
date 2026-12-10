@@ -36,6 +36,16 @@ explored, as in Quint's own model checker. For example, `n` in `quint/testFixtur
 bound, and the constraint `n < 5` leaves the 5 states in which `n` is 0 to 4. The state in which `n` is 5
 is reached, but it is not counted.
 
+With `--mbt`, `quint verify --backend veil` writes each state of a counterexample to an invariant, and of
+an execution that reaches an `--observation`, with `mbt::actionTaken` and `mbt::nondetPicks`, as
+`quint run --mbt` writes them. `(actions := …)` gives what the simulator records for each branch of `init`
+and each Veil action: the Quint action that it takes and the `nondet`s whose picks it keeps, each by the
+name its module declares it with, `bump` for the action `a::bump` of an instance `as a`. Their values come
+from the choices of the counterexample's states. Each `nondet` picks into a local of its own, `k~12` for
+`nondet k` with definition id 12, and `after_init` picks its branch into `init~branch`: no Quint name has
+a `~`, so the choices of a step tell its picks apart. A lasso, the counterexample to a temporal property
+that ends in a loop, gets neither, since its states do not say which action took each step.
+
 A temporal property means what it means in TLA+, as TLC checks it: a behavior may stutter at any step, so
 a property that needs progress fails without fairness, with a lasso that ends in the state it stutters
 in. Fairness is TLA+'s too: `weakFair(A, v)` is about the steps of `A` that change `v`, which the module
@@ -70,6 +80,7 @@ its own definition.
 | `(stateConstraints := [c, d])` | Definitions of the main module to state as Veil state constraints, which `#model_check` and `#temporal_check` restrict their search to. The option is refused with `(smt := true)`. |
 | `(out := "Module.lean")` | Write the generated module to this file, to read or to debug |
 | `(variables := "vars.json")` | Write each state variable's name in an ITF trace, the id of its declaration and its field, as `quint verify --backend veil` reads a counterexample back |
+| `(actions := "actions.json")` | Write what `quint run --mbt` records of each step: for each branch of `init` and each Veil action, the Quint action taken and the `nondet`s it picks, with the names of all of them, as `quint verify --backend veil --mbt` writes a counterexample. The option is refused with `(smt := true)`. |
 | `(code := true)` | Log each generated declaration to the Lean info view |
 | `(declared := false)` | State only the invariants the compiled spec names, not every definition declared `invariant` |
 | `(smt := true)` | Store every value as the scalars that SMT reasons about (see "The SMT encoding"), which a proof needs |

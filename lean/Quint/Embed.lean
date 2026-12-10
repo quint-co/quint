@@ -73,6 +73,8 @@ structure Ctx where
   value: a use translates the value at that use's types, as `instanceTerm` does for a definition of the
   spec, since a Lean `let` has one type. -/
   inlineLocals : Std.HashMap String (Nat × IR.Expr) := {}
+  /-- The local that each enclosing `nondet` picks into, by its name (`pickLocal`). -/
+  picks : Std.HashMap String Name := {}
   /-- The types of the use a definition `needsInstance` is inlined at, which `typeOf` puts in place of its
   variables. -/
   tySubst : TySubst := {}
@@ -191,8 +193,9 @@ def escaped (s : String) : M String := do
   pure (if veilNames.contains s || leanKeywords.contains s || s == (← read).main.name then s ++ "_" else s)
 
 /-- The Lean identifier of a Quint name, with a state variable read inside an action going to the local
-that holds its value before the step. -/
+that holds its value before the step, and a `nondet` to the local it picks into. -/
 def ident (n : String) : M Ident := do
+  if let some x := (← read).picks.get? n then return mkIdent x
   if let some c := (← get).reused.get? n then return mkIdent (`_root_ ++ c)
   let s ← escaped n
   if (← get).inAction && (← read).vars.contains n then
@@ -214,6 +217,11 @@ be Quint's. -/
 def Ctx.coreSpell? (ctx : Ctx) (n : String) : Option String :=
   let (m, f) := (ctx.output.origins.get? n).getD (ctx.main.name, n)
   if m == "basicSpells" && ["unwrap", "findFirst"].contains f then some f else none
+
+/-- The name `n` of the definition or local `id` as the spec declares it, which Quint's simulator records:
+`bump` for `a::bump` (`Output.declaredNames`). -/
+def Ctx.declaredName (ctx : Ctx) (id : Nat) (n : String) : String :=
+  ctx.output.declaredNames.getD id n
 
 /-- The core function for the spell `f` (`Ctx.coreSpell?`), applied to `args`. `unwrap` is `Option.get!`,
 whose `none` is the default value, with a panic at run time, where Quint stops with an error. -/
@@ -1098,10 +1106,31 @@ def lambdaOf : IR.Expr → List (Nat × String) × IR.Expr
   | .lambda _ params _ body => (params, body)
   | e => ([], e)
 
+/-- What Quint's simulator records of a step for `quint run --mbt`, in the order it meets it while it
+evaluates the step: `mbt::actionTaken` is the first action entered since the last alternative of `any`
+started, and `mbt::nondetPicks` has the picks of the `nondet`s whose scope ended since then. -/
+inductive MbtEvent where
+  /-- A definition qualified `action` is entered, by the name the spec declares it with
+  (`Ctx.declaredName`). -/
+  | enter (name : String)
+  /-- An alternative of `any` starts, which clears the action taken and the picks. -/
+  | reset
+  /-- The scope of the `nondet` that the spec declares as `name` ends, and the simulator records its pick.
+  `leanName` is the local that picks it in the Veil action (`pickLocal`), and `id` the id of its
+  definition, which has its type. -/
+  | picked (name leanName : String) (id : Nat)
+
+/-- The local a `nondet` named `n`, with definition id `id`, picks into: `k~12` for `nondet k`. No name of
+the spec has a `~`, and no two `nondet`s that one step reaches have the same id, unless one action is
+called twice, when the simulator records the pick made last, as a counterexample's choices name it last.
+So the choices of a step tell its picks apart, whatever the spec names them. -/
+def pickLocal (n : String) (id : Nat) : Name :=
+  Name.mkSimple s!"{n}~{id}"
+
 /-- A Veil statement of a branch, with what it reads and assigns: an assignment takes effect at once, so
 a variable read after its own assignment is the one that needs its value from before the step. -/
 structure Stmt where
-  /-- The statement, or none for a marker that only names the action the branch passes through. -/
+  /-- The statement, or none for a marker of the action the branch passes through or of an `event`. -/
   elem : Option (TSyntax `doElem)
   reads : List String := []
   /-- The state variables read through a definition, which no local can stand in for. -/
@@ -1115,6 +1144,8 @@ structure Stmt where
   through : Option String := none
   /-- The proposition of a `require`, which `actionBody` conjoins with the requires next to it. -/
   guard : Option Term := none
+  /-- What the simulator records here, for a marker that only stands for it. -/
+  event : Option MbtEvent := none
 
 /-- One way an action can run: its Veil statements, in order. -/
 abbrev Branch := List Stmt
@@ -1213,11 +1244,12 @@ partial def branches (e : IR.Expr) : M (List Branch) := do
       pure (acc.flatMap fun pre => bs.map fun b => pre ++ b)
   | .app _ "actionAny" args => do
     if args.isEmpty then unsupported "an empty any"
-    pure (← args.mapM branches).flatten
+    let reset : Stmt := { elem := none, event := some .reset }
+    pure (← args.mapM fun a => do pure ((← branches a).map (reset :: ·))).flatten
   | .app _ "assign" [.name _ x, rhs] => plainAssign x rhs
   | .letE _ defId n q value body => do
     if ← inlinedLocal defId q then withInlinedLocal n defId value (branches body)
-    else plainLet n q value body
+    else plainLet defId n q value body
   | .app _ "ite" [c, a, b] => ite c a b e
   | .app _ "matchVariant" (scrutinee :: cases) => matchBranches scrutinee cases
   | .name _ n => inlineCall n [] e
@@ -1280,20 +1312,27 @@ where
       let v ← exprTerm v
       `(doElem| $target:ident := $v)]]
 
-  /-- A `let` or a `nondet` binding in front of the branches of its body. -/
-  plainLet (n : String) (q : String) (value body : IR.Expr) : M (List Branch) := do
-    let x ← ident n
-    let bind ← stmt (refs := references value) (binds := some n) do
-      if q == "nondet" then
-        match value with
-        | .app _ "oneOf" [set] => do
-          let set ← exprTerm set
-          `(doElem| let $x:ident :| $x:ident ∈ $set)
+  /-- A `let` or a `nondet` binding in front of the branches of its body. A `nondet` picks into a local of
+  its own (`pickLocal`), which its body reads it from, and marks the end of its body, where the simulator
+  records its pick. -/
+  plainLet (defId : Nat) (n : String) (q : String) (value body : IR.Expr) : M (List Branch) := do
+    if q == "nondet" then
+      let set ← match value with
+        | .app _ "oneOf" [set] => pure set
         | _ => unsupported "a nondet binding that is not `oneOf`"
-      else do
-        let v ← exprTerm value
-        `(doElem| let $x:ident := $v)
-    pure ((← withLocal n value (branches body)).map fun br => bind :: br)
+      let into := pickLocal n defId
+      let x := mkIdent into
+      let bind ← stmt (refs := references value) (binds := some n) do
+        `(doElem| let $x:ident :| $x:ident ∈ $(← exprTerm set))
+      let name := (← read).declaredName defId n
+      let picked : Stmt := { elem := none, event := some (.picked name (into.toString (escape := false)) defId) }
+      let brs ← withReader (fun c => { c with picks := c.picks.insert n into }) (branches body)
+      pure (brs.map fun br => bind :: br ++ [picked])
+    else
+      let x ← ident n
+      let bind ← stmt (refs := references value) (binds := some n) do
+        `(doElem| let $x:ident := $(← exprTerm value))
+      pure ((← withLocal n value (branches body)).map fun br => bind :: br)
 
   ite (c a b : IR.Expr) (e : IR.Expr) : M (List Branch) := do
     if isAction (← read) a || isAction (← read) b then do
@@ -1307,7 +1346,7 @@ where
   /-- A call to a user-defined action, inlined with its arguments bound; anything else is a guard. -/
   inlineCall (op : String) (args : List IR.Expr) (e : IR.Expr) : M (List Branch) := do
     match (← read).lookup op with
-    | some (.def _ _ q body _) =>
+    | some (.def defId _ q body _) =>
       if q == "action" || q == "nondet" || q == "run" then
         let (params, body) := lambdaOf body
         if params.length != args.length then
@@ -1327,7 +1366,10 @@ where
               let a ← exprTerm a
               `(doElem| let $x:ident := $a)
             binds := binds ++ [bind]
-        let marker : Stmt := { elem := none, through := some op }
+        -- The simulator records the entry of an `action` only.
+        let ctx ← read
+        let event := if q == "action" then some (.enter (ctx.declaredName defId op)) else none
+        let marker : Stmt := { elem := none, through := some op, event }
         pure ((← branches body).map fun br => marker :: binds ++ br)
       else do pure [[← requireProp e]]
     | _ => do pure [[← requireProp e]]
@@ -1654,13 +1696,18 @@ def emitDefinitions : M (List IR.Decl) := do
   if isModule then emit (← `(command| end))
   pure sorted
 
+/-- The local `after_init` picks the index of a branch of `init` into, which the choices of a counterexample's
+first state name. No name of the spec has a `~`, and the other locals with one end in a `~` or a number
+(`preState`, `pickLocal`), so the spec reads none of its names through it. -/
+def initBranchLocal : Name := Name.mkSimple "init~branch"
+
 open Veil in
 /-- `after_init` from the bodies of the branches of `init`. Quint's `init` is the disjunction of its
 branches, and Veil's `after_init` one program: it picks one of the branches, then runs it. -/
 def emitInit (bodies : Array (Array (TSyntax ``Lean.Parser.Term.doSeqItem))) : M Unit := do
   let some last := bodies.back? | unsupported "an init with no branch"
   if bodies.size == 1 then return ← emit (← `(command| after_init { $last* }))
-  let k := mkIdent `initBranch
+  let k := mkIdent initBranchLocal
   let mut chain := last
   for (items, i) in (bodies.pop).zipIdx.reverse do
     let c ← `(($k).val = $(Syntax.mkNumLit (toString i)))
@@ -1691,9 +1738,43 @@ def branchNames (alts : List (String × List Branch)) : M (List (List Ident)) :=
         else mkIdent (Name.mkSimple s!"{c}_{k}")
       | none => if brs.length == 1 then base else mkIdent (base.getId.appendAfter s!"_{k}")
 
+/-- The entry of the definition `n` of an entry point, which the simulator records when it is an action of
+the spec: `q::init` and `q::step` are not. -/
+def entered (ctx : Ctx) (n : String) : List MbtEvent :=
+  match ctx.lookup n with
+  | some (.def id _ "action" _ _) => if n.startsWith "q::" then [] else [.enter (ctx.declaredName id n)]
+  | _ => []
+
+/-- What `quint run --mbt` records of a step that runs the events `evs`, as `actionsJson` writes it: the
+action taken, which is empty when no action was entered since the last alternative of `any` started, and the
+picks recorded since then. -/
+def mbtStep (evs : List MbtEvent) : List (String × Json) :=
+  let since := (evs.reverse.takeWhile fun | .reset => false | _ => true).reverse
+  let taken := (since.findSome? fun | .enter a => some a | _ => none).getD ""
+  let picks := since.filterMap fun
+    | .picked n l id => some (Json.mkObj [("name", n), ("leanName", l), ("id", toJson id)])
+    | _ => none
+  [("action", taken), ("picks", Json.arr picks.toArray)]
+
+/-- For the Veil backend of `quint verify --mbt`, which writes a counterexample as `quint run --mbt` does: the
+names of every `nondet` of the initializer and the step, which `mbt::nondetPicks` has a field for; what each
+branch of the initializer records, by the index `after_init` picks it by; and what each action records, with its
+label. No name of the spec is a key, which a reader of JSON may refuse, as json-bigint refuses `constructor`. -/
+def actionsJson (nondets : List String) (init : List (List MbtEvent)) (labels : Array (String × List MbtEvent)) :
+    Json :=
+  let nondets := (nondets.eraseDups.toArray.qsort (· < ·)).toList
+  let init := init.map fun evs => Json.mkObj (mbtStep evs)
+  let labels := labels.toList.map fun (l, evs) => Json.mkObj (("label", l) :: mbtStep evs)
+  Json.mkObj [("nondets", toJson nondets), ("init", toJson init), ("labels", toJson labels)]
+
+/-- The names of the `nondet`s that the events `evs` pick. -/
+def pickedNames (evs : List MbtEvent) : List String :=
+  evs.filterMap fun | .picked n _ _ => some n | _ => none
+
 open Veil in
-/-- Every declaration of the module, in Veil's order, up to the `#gen_spec` that closes its specification. -/
-def emitModule : M Unit := do
+/-- Every declaration of the module, in Veil's order, up to the `#gen_spec` that closes its specification,
+and what the simulator records of each of its steps (`actionsJson`). -/
+def emitModule : M Json := do
   let ctx ← read
   let m := ctx.main
   let moduleName := mkIdent (Name.mkSimple m.name)
@@ -1710,13 +1791,14 @@ def emitModule : M Unit := do
   for d in sorted do
     if let .def id n _ e _ := d then
       if (← insideModule n) then emitDef id n e
-  let (_, initBody) ← entryPoint ctx "q::init"
+  let (initName, initBody) ← entryPoint ctx "q::init"
   -- `reread` translates again, so it runs inside the action too: a nested `(← reread ..)` would be lifted
   -- out of `inAction`, and its reads would not go to the pre-state.
   let brs ← inAction (branches initBody)
   emitInit (← brs.toArray.zipIdx.mapM fun (br, i) => inAction do
     let br ← reread br initBody i
     actionBody br br.needPre)
+  let initEvents := brs.map fun br => entered ctx initName ++ br.filterMap (·.event)
   for d in m.declarations do
     if let .assume _ n e := d then
       let name := mkIdent (Name.mkSimple (if n == "_" then "assumption" else n))
@@ -1725,12 +1807,16 @@ def emitModule : M Unit := do
   let (stepName, stepBody) ← entryPoint ctx "q::step"
   let alts ← (stepActions ctx stepName stepBody).mapM fun (n, body) => do
     pure (n, body, ← inAction (branches body))
-  for ((_, body, brs), names) in alts.zip (← branchNames (alts.map fun (n, _, brs) => (n, brs))) do
+  let mut labels : Array (String × List MbtEvent) := #[]
+  for ((n, body, brs), names) in alts.zip (← branchNames (alts.map fun (n, _, brs) => (n, brs))) do
+    -- An alternative of `step` that `stepActions` took apart is one of its `any`.
+    let enters := entered ctx stepName ++ if n == stepName then [] else .reset :: entered ctx n
     for ((br, name), i) in (brs.zip names).zipIdx do
       let items ← inAction do
         let br ← reread br body i
         actionBody br br.needPre
       emit (← `(command| action $name:ident { $items* }))
+      labels := labels.push (name.getId.toString (escape := false), enters ++ br.filterMap (·.event))
   for n in ctx.inlined.toList do
     if let some (.def _ _ _ e _) := ctx.lookup n then
       -- The declaration that the proposition uses may be escaped for Lean or Veil, but its label is
@@ -1744,5 +1830,7 @@ def emitModule : M Unit := do
     if let some (.def _ _ _ e _) := ctx.lookup n then
       let p ← propTerm e
       emit (← `(command| state_constraint $p:term))
+  let nondets := (initEvents ++ labels.toList.map (·.2)).flatMap pickedNames
+  pure (actionsJson nondets initEvents labels)
 
 end Quint.Embed

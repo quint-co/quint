@@ -1,5 +1,6 @@
 /* ----------------------------------------------------------------------------------
  * Copyright 2026 Informal Systems
+ * SPDX-FileCopyrightText: Copyright (c) 2026 vDL Digital Ventures GmbH
  * Licensed under the Apache License, Version 2.0.
  * See LICENSE in the project root for license information.
  * --------------------------------------------------------------------------------- */
@@ -27,8 +28,11 @@ import {
   processApalacheResult,
   processObservedResult,
 } from './cliReporting'
-import { QuintModule } from './ir/quintIr'
-import { QuintType } from './ir/quintTypes'
+import { ItfTrace } from './itf'
+import { walkExpression } from './ir/IRVisitor'
+import { QuintDeclaration, QuintModule } from './ir/quintIr'
+import { QuintType, typeNames } from './ir/quintTypes'
+import { LookupDefinition } from './names/base'
 import { ObservationRound } from './observationSearch'
 import { inlineAliasesInType } from './types/aliasInliner'
 import { unreachable } from './util'
@@ -47,6 +51,8 @@ import {
   InductionOutcome,
   SymbolicAnswer,
   UpdrCertificate,
+  VeilActions,
+  VeilMbt,
   VeilOutcome,
   VeilVariable,
   inductionOutcome,
@@ -170,7 +176,8 @@ export async function verifyWithVeilBackend(
   // properties only those of a temporal check, which has a checker of its own.
   const runChecking = (invariants: string[]) => {
     const spec = outputJson({ ...prev, modules: [withoutTemporalProperties(prev.mainModule)], invariants })
-    return runVeil(workspace.value, spec, prev.mainModule.name, 'invariants', stateConstraints, verbosityLevel)
+    const main = prev.mainModule.name
+    return runVeil(workspace.value, spec, main, 'invariants', stateConstraints, verbosityLevel, args.mbt)
   }
   const stated = veilInvariants(prev.invariants)
   const firstPass = [...stated, ...prev.stoppingObservations.map(observationInvariantName)]
@@ -191,15 +198,8 @@ export async function verifyWithVeilBackend(
     if (safety.kind === 'violation' && !violatesInvariant(safety.violates)) {
       const round = veilObservationRound(safety, prev.stoppingObservations)
       if (round.kind === 'reached') {
-        const itf = typedVariables(prev, safety.variables).chain(vars => toItfTrace(safety.states, vars))
         const observed = round.observations.map(i => prev.observations[i])
-        const result = processObservedResult(
-          itf.isRight() ? itf.value : undefined,
-          observed,
-          startMs,
-          verbosityLevel,
-          verifying
-        )
+        const result = observedResult(prev, safety, observed, startMs, verbosityLevel, verifying)
         return withFindings(result, { elapsedMs: Date.now() - startMs })
       }
     }
@@ -284,6 +284,14 @@ function refusal(prev: CompiledStage): string | undefined {
   if (instead !== undefined && (args.stateConstraints?.length ?? 0) > 0) {
     return `--state-constraints cannot be combined with ${instead}`
   }
+  if (instead !== undefined && args.mbt) {
+    return `--mbt cannot be combined with ${instead}`
+  }
+  const polymorphic = args.mbt ? polymorphicNondet(prev) : undefined
+  if (polymorphic !== undefined) {
+    const { nondet, action } = polymorphic
+    return `--mbt cannot write the picks of nondet ${nondet} in action ${action}: Quint infers a polymorphic type for ${nondet}, and the Veil backend reads each pick at the type of its nondet`
+  }
   if (args.temporal && (args.inductiveInvariant || args.synthesizeInvariant !== undefined || args.symbolic)) {
     return `--temporal cannot be combined with ${instead}`
   }
@@ -305,6 +313,42 @@ function refusal(prev: CompiledStage): string | undefined {
     return '--symbolic checks invariants, and none is given with --invariant or --invariants, or declared by the main module'
   }
   return undefined
+}
+
+/**
+ * The first `nondet` with a polymorphic type in the definitions that the initializer and the step reach, with the
+ * definition that declares it, such as `nondet w = Set(v).oneOf()` in `action touch(v)`: each call of `touch` can pick
+ * a value of another type.
+ */
+function polymorphicNondet(prev: CompiledStage): { nondet: string; action: string } | undefined {
+  const found: { nondet: string; action: string }[] = []
+  const seen = new Set<bigint>()
+  const visit = (def: LookupDefinition | QuintDeclaration | undefined): void => {
+    if (def?.kind !== 'def' || seen.has(def.id)) {
+      return
+    }
+    seen.add(def.id)
+    const action = def.name
+    walkExpression(
+      {
+        enterName: e => visit(prev.table.get(e.id)),
+        enterApp: e => visit(prev.table.get(e.id)),
+        enterLet: ({ opdef }) => {
+          const scheme = opdef.qualifier === 'nondet' ? prev.types.get(opdef.id) : undefined
+          if (scheme === undefined) {
+            return
+          }
+          const { typeVariables, rowVariables } = typeNames(scheme.type)
+          if (typeVariables.size + rowVariables.size > 0) {
+            found.push({ nondet: opdef.name, action })
+          }
+        },
+      },
+      def.expr
+    )
+  }
+  prev.mainModule.declarations.filter(d => d.kind === 'def' && ['q::init', 'q::step'].includes(d.name)).forEach(visit)
+  return found[0]
 }
 
 /** What a Veil check found, which `--out` writes beside its status. */
@@ -387,6 +431,57 @@ export function typedVariables(
 }
 
 /**
+ * A counterexample of Veil's as an ITF trace: with `--mbt`, whose check reads the actions of the spec, each state has
+ * what `quint run --mbt` records of its step, and a lasso has the state its last state steps back to.
+ */
+function counterexampleItf(
+  prev: CompiledStage,
+  outcome: VeilOutcome & { kind: 'violation' }
+): Either<string, ItfTrace> {
+  const mbt = outcome.actions === undefined ? undefined : typedActions(prev, outcome.actions)
+  return typedVariables(prev, outcome.variables)
+    .chain(vars => toItfTrace(outcome.states, vars, mbt))
+    .map(trace => (outcome.loop === undefined ? trace : { ...trace, loop: outcome.loop }))
+}
+
+/**
+ * Report a check that the observations `observed` stopped, with Veil's counterexample `outcome`, which reaches them,
+ * as its trace. As `veilResult` does, fail when the counterexample cannot be read.
+ */
+export function observedResult(
+  prev: CompiledStage,
+  outcome: VeilOutcome & { kind: 'violation' },
+  observed: string[],
+  startMs: number,
+  verbosityLevel: number,
+  verifying: TracingStage
+): CLIProcedure<TracingStage> {
+  const itf = counterexampleItf(prev, outcome)
+  return itf.isRight()
+    ? processObservedResult(itf.value, observed, startMs, verbosityLevel, verifying)
+    : cliErr(`found an execution that reaches ${observed.join(', ')}, which could not be read: ${itf.value}`, {
+        ...verifying,
+        status: 'failure',
+        errors: [],
+      })
+}
+
+/**
+ * What the simulator records of the steps of the checker's spec, with the types the compiled spec infers for the
+ * `nondet`s they pick.
+ */
+export function typedActions(prev: CompiledStage, actions: VeilActions): VeilMbt {
+  const picks = [...actions.init, ...actions.labels.values()].flatMap(step => step.picks)
+  const types = new Map(
+    picks.flatMap(p => {
+      const scheme = prev.types.get(p.id)
+      return scheme === undefined ? [] : [[p.id, inlineAliasesInType(scheme.type, prev.table)] as const]
+    })
+  )
+  return { actions, types }
+}
+
+/**
  * The invariants Veil states for those `--invariant` gives: each on its own when all are names of
  * definitions, so that a counterexample names the one it violates, else their conjunction `q::inv`.
  * Veil also elaborates large invariants one by one where their conjunction can exceed its heartbeats,
@@ -424,9 +519,7 @@ function veilResult(outcome: VeilOutcome, prev: CompiledStage): ApalacheResult<v
     case 'ok':
       return right(undefined)
     case 'violation': {
-      const itf = typedVariables(prev, outcome.variables)
-        .chain(vars => toItfTrace(outcome.states, vars))
-        .map(trace => (outcome.loop === undefined ? trace : { ...trace, loop: outcome.loop }))
+      const itf = counterexampleItf(prev, outcome)
       return itf.isRight()
         ? failure('found a counterexample', [itf.value])
         : failure(`found a counterexample, which could not be read: ${itf.value}`)

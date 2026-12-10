@@ -1,17 +1,19 @@
 import { describe, it } from 'mocha'
 import { assert } from 'chai'
+import { Either } from '@sweet-monads/either'
 import fc from 'fast-check'
 import { readFileSync } from 'fs'
 import { basename, join } from 'path'
-import { compile, parse, stage, typecheck } from '../src/cliCommands'
+import { CompiledStage, compile, parse, stage, typecheck } from '../src/cliCommands'
 import { QuintType } from '../src/ir/quintTypes'
-import { ItfValue, ofItfNormalized } from '../src/itf'
-import { typedVariables } from '../src/verifyVeil'
+import { ItfTrace, ItfValue, ofItfNormalized } from '../src/itf'
+import { typedActions, typedVariables } from '../src/verifyVeil'
 import {
   InductionCheck,
   VeilVariable,
   inductionOutcome,
   leanString,
+  readActions,
   readInduction,
   readOutcome,
   readSymbolic,
@@ -152,6 +154,51 @@ describe('the state variables the Quint library for Lean writes', () => {
     assert.isTrue(readVariables(JSON.stringify([{ name: 'x', id: 1 }])).isLeft())
     assert.isTrue(readVariables(JSON.stringify({ name: 'x', id: 1, field: 'x' })).isLeft())
     assert.isTrue(readVariables('[{').isLeft())
+  })
+})
+
+describe('the actions the Quint library for Lean writes', () => {
+  it('reads the nondets, the action of each branch of the initializer, and the action and picks of each label', () => {
+    const actions = readActions(fixture('mbt.actions.json'))
+
+    assert.isTrue(actions.isRight(), actions.isLeft() ? actions.value : '')
+    assert.deepEqual(actions.value, {
+      nondets: ['k'],
+      init: [
+        { action: 'initZero', picks: [] },
+        { action: 'initOne', picks: [] },
+      ],
+      labels: new Map([
+        ['add', { action: 'add', picks: [{ name: 'k', leanName: 'k~53', id: 53n }] }],
+        ['reset', { action: 'reset', picks: [] }],
+      ]),
+    })
+  })
+
+  it('reads actions and nondets named like the properties of a JavaScript object, which name no key', () => {
+    const actions = readActions(fixture('mbt_names.actions.json'))
+
+    assert.isTrue(actions.isRight(), actions.isLeft() ? actions.value : '')
+    if (actions.isRight()) {
+      assert.deepEqual(actions.value.nondets, ['toString'])
+      assert.deepEqual(
+        [...actions.value.labels.values()].map(step => [step.action, step.picks.map(p => p.name)]),
+        [
+          ['constructor', ['toString']],
+          ['__proto__', []],
+        ]
+      )
+    }
+  })
+
+  it('rejects a file without the nondets, the branches of the initializer and the labels, each step with its picks', () => {
+    const step = { action: 'add', picks: [{ name: 'k', leanName: 'k~7', id: 7 }] }
+    assert.isTrue(readActions(JSON.stringify({ nondets: ['k'], init: [step] })).isLeft())
+    assert.isTrue(readActions(JSON.stringify({ nondets: [1], init: [step], labels: [] })).isLeft())
+    assert.isTrue(readActions(JSON.stringify({ nondets: ['k'], init: [], labels: [step] })).isLeft())
+    const noId = { label: 'add', action: 'add', picks: [{ name: 'k', leanName: 'k~7' }] }
+    assert.isTrue(readActions(JSON.stringify({ nondets: ['k'], init: [], labels: [noId] })).isLeft())
+    assert.isTrue(readActions('{').isLeft())
   })
 })
 
@@ -473,6 +520,89 @@ describe('a Veil counterexample as an ITF trace', () => {
     assert.deepEqual(state['e'], { tag: 'Pong', value: { '#tup': [] } })
   })
 
+  it('adds the action taken and the nondeterministic picks of each step, as `quint run --mbt` writes them', async () => {
+    const itf = await mbtTrace('mbt.qnt', 'mbt')
+
+    assert.isTrue(itf.isRight(), itf.isLeft() ? itf.value : '')
+    if (itf.isRight()) {
+      assert.deepEqual(itf.value.vars, ['n', 'last', 'mbt::actionTaken', 'mbt::nondetPicks'])
+      // The initializer took its second branch, and the step added 2, which `nondet k` picked.
+      assert.deepEqual(
+        itf.value.states.map(s => [s.n, s['mbt::actionTaken'], s['mbt::nondetPicks']]),
+        [
+          [{ '#bigint': '1' }, 'initOne', { k: none }],
+          [{ '#bigint': '3' }, 'add', { k: { tag: 'Some', value: { '#bigint': '2' } } }],
+        ]
+      )
+    }
+  })
+
+  it('tells apart picks that share a name, and keeps for each name the pick that `quint run --mbt` keeps', async () => {
+    const itf = await mbtTrace('mbt_picks.qnt', 'mbt_picks')
+
+    assert.isTrue(itf.isRight(), itf.isLeft() ? itf.value : '')
+    if (itf.isRight()) {
+      // The initializer took the branch that picks a `nondet` named `initBranch`. The step picked a string `k`, then an
+      // integer `k` whose scope holds a call of `addTo`, which picks its own `k`. The simulator records each pick when
+      // its scope ends, so the outer integer's is the last.
+      assert.deepEqual(
+        itf.value.states.map(s => [s.x, s['mbt::actionTaken'], s['mbt::nondetPicks']]),
+        [
+          [{ '#bigint': '7' }, 'initPicked', { initBranch: { tag: 'Some', value: { '#bigint': '7' } }, k: none }],
+          [{ '#bigint': '28' }, 'step', { initBranch: none, k: { tag: 'Some', value: { '#bigint': '1' } } }],
+        ]
+      )
+    }
+  })
+
+  it('names the actions of an instance as their module declares them, as `quint run --mbt` does', async () => {
+    const itf = await mbtTrace('mbt_names.qnt', 'mbt_names')
+
+    assert.isTrue(itf.isRight(), itf.isLeft() ? itf.value : '')
+    if (itf.isRight()) {
+      // The step took `c::constructor` twice, which picks 1 for its `nondet toString`.
+      const one: ItfValue = { tag: 'Some', value: { '#bigint': '1' } }
+      assert.deepEqual(
+        itf.value.states.map(s => [s['mbt::actionTaken'], s['mbt::nondetPicks']]),
+        [
+          ['init', { toString: none }],
+          ['constructor', { toString: one }],
+          ['constructor', { toString: one }],
+        ]
+      )
+    }
+  })
+
+  it('fails when a step of the counterexample has a label that no action of the spec has', async () => {
+    const compiled = await compiledFixture('mbt.qnt', 'mbt')
+    const vars = await variables('mbt.qnt', 'mbt')
+    const outcome = readOutcome(fixture('mbt.out'), [])
+    const step = { action: 'reset', picks: [] }
+    const actions = { nondets: ['k'], init: [step, step], labels: new Map([['reset', step]]) }
+
+    const itf = toItfTrace(outcome.kind === 'violation' ? outcome.states : [], vars, typedActions(compiled, actions))
+
+    assert.isTrue(itf.isLeft())
+    assert.include(`${itf.value}`, 'state 1: no action of the spec is known by the label add')
+  })
+
+  it('fails, naming the nondet, when a pick cannot be read at its type', async () => {
+    const vars = await variables('mbt.qnt', 'mbt')
+    const outcome = readOutcome(fixture('mbt.out'), [])
+    const actions = readActions(fixture('mbt.actions.json'))
+    if (actions.isLeft()) {
+      assert.fail(actions.value)
+    }
+    // The type of a `nondet` of a polymorphic action, which a value cannot be read at.
+    const picks = [...actions.value.init, ...actions.value.labels.values()].flatMap(step => step.picks)
+    const types = new Map(picks.map((p): [bigint, QuintType] => [p.id, { kind: 'var', name: 't' }]))
+
+    const itf = toItfTrace(outcome.kind === 'violation' ? outcome.states : [], vars, { actions: actions.value, types })
+
+    assert.isTrue(itf.isLeft())
+    assert.include(`${itf.value}`, 'state 1: the pick of k: values of type var are not supported by the Veil backend')
+  })
+
   it('fails, naming the variable, when a state has no field for it', async () => {
     const vars = await variables('two_phase_commit_bug.qnt', 'two_phase_commit_3')
     const outcome = readOutcome(fixture('two_phase_commit_bug.out'), [])
@@ -540,8 +670,8 @@ function fixtureVariables(file: string): VeilVariable[] {
   return read.isRight() ? read.value : []
 }
 
-/** The state variables of `main` in the fixture `file`, with their types, as the Veil backend reads them. */
-async function variables(file: string, main: string): Promise<[VeilVariable, QuintType][]> {
+/** The module `main` of the fixture `file`, compiled as the Veil backend compiles it. */
+async function compiledFixture(file: string, main: string): Promise<CompiledStage> {
   const path = join(fixtures, file)
   const loaded = {
     args: { input: path, main, init: 'init', step: 'step', backend: 'veil' },
@@ -554,7 +684,12 @@ async function variables(file: string, main: string): Promise<[VeilVariable, Qui
   if (compiled.isLeft()) {
     assert.fail(`${file} does not compile: ${compiled.value.msg}`)
   }
-  const vars = typedVariables(compiled.value, fixtureVariables(file))
+  return compiled.value
+}
+
+/** The state variables of `main` in the fixture `file`, with their types, as the Veil backend reads them. */
+async function variables(file: string, main: string): Promise<[VeilVariable, QuintType][]> {
+  const vars = typedVariables(await compiledFixture(file, main), fixtureVariables(file))
   assert.isTrue(vars.isRight(), vars.isLeft() ? vars.value : '')
   return vars.isRight() ? vars.value : []
 }
@@ -567,4 +702,22 @@ async function lastState(file: string, main: string): Promise<Record<string, Itf
   const itf = toItfTrace(outcome.kind === 'violation' ? outcome.states : [], vars)
   assert.isTrue(itf.isRight(), itf.isLeft() ? itf.value : '')
   return itf.isRight() ? itf.value.states[itf.value.states.length - 1] : {}
+}
+
+/** A `nondet` that a step did not pick, in `mbt::nondetPicks`. */
+const none: ItfValue = { tag: 'None', value: { '#tup': [] } }
+
+/**
+ * The counterexample recorded for the fixture `file` as an ITF trace with the metadata of `--mbt`, from the actions
+ * that the Quint library for Lean wrote for it.
+ */
+async function mbtTrace(file: string, main: string): Promise<Either<string, ItfTrace>> {
+  const compiled = await compiledFixture(file, main)
+  const vars = await variables(file, main)
+  const actions = readActions(fixture(file.replace('.qnt', '.actions.json')))
+  assert.isTrue(actions.isRight(), actions.isLeft() ? actions.value : '')
+  const outcome = readOutcome(fixture(file.replace('.qnt', '.out')), [])
+  assert.equal(outcome.kind, 'violation')
+  const mbt = actions.isRight() ? typedActions(compiled, actions.value) : undefined
+  return toItfTrace(outcome.kind === 'violation' ? outcome.states : [], vars, mbt)
 }

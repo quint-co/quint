@@ -1,0 +1,31 @@
+{"start":{"actionLabels":["addTo"],"ideProtocol":1}}
+{"compilationStatus":{"status":"none"},"details":{"modelCheck":{"metrics":{"actionStats":[{"distinctStates":8,"label":{"$veil":"ctor","args":[],"name":"addTo","type":"Label"},"statesGenerated":8}],"allActionLabels":[],"diameter":0,"distinctStates":11,"history":[],"queue":10,"statesFound":11}}},"elapsedMs":0,"isCancelled":false,"isRunning":true,"startTimeMs":198964523,"status":"Running..."}
+{"compilationStatus":{"status":"none"},"details":{"modelCheck":{"metrics":{"actionStats":[{"distinctStates":30,"label":{"$veil":"ctor","args":[],"name":"addTo","type":"Label"},"statesGenerated":32}],"allActionLabels":[],"diameter":1,"distinctStates":33,"history":[],"queue":29,"statesFound":35}}},"elapsedMs":1,"isCancelled":false,"isRunning":true,"startTimeMs":198964523,"status":"Running..."}
+{"compilationStatus":{"status":"none"},"details":{"modelCheck":{"metrics":{"actionStats":[{"distinctStates":30,"label":{"$veil":"ctor","args":[],"name":"addTo","type":"Label"},"statesGenerated":32}],"allActionLabels":[],"diameter":1,"distinctStates":33,"history":[],"queue":28,"statesFound":35}}},"elapsedMs":1,"isCancelled":false,"isRunning":true,"startTimeMs":198964523,"status":"Running..."}
+{"violation": {"violates": ["not28"], "kind": "safety_failure"},
+ "trace":
+ {"theory": {"type": "Theory", "fields": [], "$veil": "record"},
+  "states":
+  [{"transition": "after_init",
+    "index": 0,
+    "fields":
+    {"type": "State",
+     "fields":
+     [{"value": 7, "name": "x"}, {"value": "\"picked\"", "name": "tag"}],
+     "$veil": "record"},
+    "choices":
+    [{"value": 1, "name": " «init~branch» "},
+     {"value": 7, "name": " «initBranch~17» "}]},
+   {"transition":
+    {"type": "Label", "name": "addTo", "args": [], "$veil": "ctor"},
+    "index": 1,
+    "fields":
+    {"type": "State",
+     "fields": [{"value": 28, "name": "x"}, {"value": "\"p\"", "name": "tag"}],
+     "$veil": "record"},
+    "choices":
+    [{"value": "\"p\"", "name": " «k~53» "},
+     {"value": 1, "name": " «k~62» "},
+     {"value": 20, "name": " «k~38» "}]}]},
+ "state_fingerprint": 1400039457029384978,
+ "result": "found_violation"}
