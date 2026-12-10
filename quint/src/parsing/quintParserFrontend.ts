@@ -128,7 +128,6 @@ export function parsePhase1fromText(
     if (errors.length === 0) {
       throw e
     }
-    console.debug(`[DEBUG] ignoring listener exception in favor of parse errors. Exception: ${e}`)
     // ignore the exception, we already have errors to report.
     //
     // This happens in a situation where the first part of parsing (constructing

@@ -14,7 +14,125 @@
  */
 
 import { ApalacheResult, ServerEndpoint, connect } from './apalache'
+import { ProcedureStage, stage } from './cliCommands'
+import { jsonStringOfOutputStage } from './cliReporting'
+import { IRVisitor, walkModule } from './ir/IRVisitor'
+import { QuintModule } from './ir/quintIr'
+import { LookupDefinition } from './names/base'
 import { postprocessTlaplus } from './tlaplusPostprocessing'
+import { TypeScheme } from './types/base'
+
+/**
+ * Subset of `LookupDefinition` read by Apalache v0.62.4's `QuintLookupTableEntry`
+ * (`QuintIR.scala:96-100`). Apalache does not deserialize definition bodies, annotations, or provenance.
+ */
+export interface ApalacheLookupEntry {
+  kind: LookupDefinition['kind']
+  id: bigint
+  name: string
+}
+
+/**
+ * Minimal stage view consumed by Apalache v0.62.4's `QuintOutput` decoder
+ * (`QuintIR.scala:105-113`), which reads only `stage`, `modules`, `types`, and `table`.
+ */
+export interface ApalacheOutputStage {
+  stage: stage
+  modules: QuintModule[]
+  types: Map<bigint, TypeScheme>
+  table: Map<bigint, ApalacheLookupEntry>
+}
+
+/**
+ * Collect every IR node ID occurring in the final emitted module tree, including nested definitions,
+ * expressions, lambdas, formal parameters, instance override parameters, and optional type IDs.
+ *
+ * Literal values (e.g. `QuintInt.value`) are not IR IDs and are never collected.
+ */
+export function collectModuleIrIds(modules: readonly QuintModule[]): Set<bigint> {
+  const ids = new Set<bigint>()
+  const visitor: IRVisitor = {
+    enterModule(mod) {
+      ids.add(mod.id)
+    },
+    enterDecl(decl) {
+      ids.add(decl.id)
+    },
+    enterDef(def) {
+      ids.add(def.id)
+    },
+    enterExpr(expr) {
+      ids.add(expr.id)
+    },
+    enterLambda(expr) {
+      // `IRVisitor` walks parameter type annotations but has no callback for parameter IDs themselves.
+      for (const param of expr.params) {
+        ids.add(param.id)
+      }
+    },
+    enterInstance(decl) {
+      for (const [param] of decl.overrides) {
+        ids.add(param.id)
+      }
+    },
+    enterType(type) {
+      if (type.id !== undefined) {
+        ids.add(type.id)
+      }
+    },
+  }
+
+  for (const mod of modules) {
+    walkModule(visitor, mod)
+  }
+  return ids
+}
+
+/**
+ * Build a post-preparation transport view containing only the metadata Apalache v0.62.4 reads:
+ * - `table`: entries keyed by module IR IDs `S`, projected to `{ kind, id, name }`;
+ * - `types`: complete existing `TypeScheme`s keyed by `S` union every retained table target's `.id`;
+ * - omits `effects` and other stage fields unread by `QuintOutput`.
+ *
+ * Does not mutate `stage` or synthesize entries that were absent from `stage.table` / `stage.types`.
+ * Must run after `convertInit`, which reads full lookup bodies and modes from the compiler stage.
+ */
+export function projectStageForApalache(stage: ProcedureStage): ApalacheOutputStage {
+  const modules = stage.modules ?? []
+  const moduleIds = collectModuleIrIds(modules)
+  const table = new Map<bigint, ApalacheLookupEntry>()
+  const typeIds = new Set<bigint>(moduleIds)
+
+  if (stage.table) {
+    for (const [id, def] of stage.table) {
+      if (moduleIds.has(id)) {
+        table.set(id, { kind: def.kind, id: def.id, name: def.name })
+        typeIds.add(def.id)
+      }
+    }
+  }
+
+  const types = new Map<bigint, TypeScheme>()
+  if (stage.types) {
+    for (const [id, scheme] of stage.types) {
+      if (typeIds.has(id)) {
+        types.set(id, scheme)
+      }
+    }
+  }
+
+  return {
+    stage: stage.stage,
+    modules,
+    types,
+    table,
+  }
+}
+
+/** Serialize the projected Apalache transport payload for a post-preparation stage. */
+export function apalacheSpecJson(stage: ProcedureStage): string {
+  return jsonStringOfOutputStage(projectStageForApalache(stage))
+}
 
 /**
  * Get apalache to convert quint parse data into TLA+
@@ -25,21 +143,21 @@ import { postprocessTlaplus } from './tlaplusPostprocessing'
  * @param apalacheVersion
  *  the version of Apalache to use if there is no active server connection
  *
- * @param parseDataJson the flattened, analyzed, parse data, in as a json string
+ * @param stage the flattened, analyzed, TLA-prepared stage (post `removeRuns` and `convertInit`)
  *
  * @returns right(tlaString) if parsing succeeds, or left(err) explaining the failure
  */
 export async function compileToTlaplus(
   serverEndpoint: ServerEndpoint,
   apalacheVersion: string,
-  parseDataJson: string,
+  stage: ProcedureStage,
   verbosityLevel: number
 ): Promise<ApalacheResult<string>> {
   const config = {
     source: {
       kind: 'string',
       format: 'qnt',
-      content: parseDataJson,
+      content: apalacheSpecJson(stage),
     },
   }
   const connectionResult = await connect(serverEndpoint, apalacheVersion, verbosityLevel)
