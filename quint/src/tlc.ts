@@ -91,7 +91,7 @@ export function generateCfg(config: TlcConfig): string {
   return cfg
 }
 
-function findApalacheJar(apalacheVersion: string): Either<string, string> {
+export function findApalacheJar(apalacheVersion: string): Either<string, string> {
   const jarPath = path.join(apalacheDistDir(apalacheVersion), 'apalache', 'lib', 'apalache.jar')
   if (fs.existsSync(jarPath)) {
     return right(jarPath)
@@ -99,7 +99,7 @@ function findApalacheJar(apalacheVersion: string): Either<string, string> {
   return left(`Apalache JAR not found at ${jarPath}. Run 'quint verify' with Apalache backend first to download it.`)
 }
 
-function tlcErr(explanation: string, isViolation: boolean, violatedInvariant?: string): TlcError {
+export function tlcErr(explanation: string, isViolation: boolean, violatedInvariant?: string): TlcError {
   return { explanation, errors: [], isViolation, violatedInvariant }
 }
 
@@ -110,6 +110,50 @@ function tlcErr(explanation: string, isViolation: boolean, violatedInvariant?: s
 export function findViolatedInvariant(tlcOutput: string, invariants: string[]): string | undefined {
   const match = tlcOutput.match(/Invariant (\S+) is violated/)
   return match ? invariants.find(inv => tlaName(inv) === match[1]) : undefined
+}
+
+export function runTlaChecker(
+  cmd: string,
+  args: string[],
+  tmpDir: string,
+  invariants: string[],
+  verbosityLevel: number,
+  label: string
+): Promise<TlcResult<void>> {
+  return new Promise(resolve => {
+    const proc = spawn(cmd, args)
+
+    let stdout = ''
+    proc.stdout.on('data', data => {
+      stdout += data.toString()
+      if (verbosityLevel >= TLC_OUTPUT_VERBOSITY) {
+        process.stdout.write(data.toString())
+      }
+    })
+
+    proc.stderr.on('data', data => {
+      if (verbosityLevel >= TLC_OUTPUT_VERBOSITY) {
+        process.stderr.write(data.toString())
+      }
+    })
+
+    proc.on('close', code => {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+
+      if (code === TLC_EXIT_SUCCESS) {
+        resolve(right(undefined))
+      } else if (code !== null && isViolationExitCode(code)) {
+        resolve(left(tlcErr('found a counterexample', true, findViolatedInvariant(stdout, invariants))))
+      } else {
+        resolve(left(tlcErr(`${label} error (see output above)`, false)))
+      }
+    })
+
+    proc.on('error', err => {
+      fs.rmSync(tmpDir, { recursive: true, force: true })
+      resolve(left(tlcErr(`Failed to spawn ${label}: ${err.message}`, false)))
+    })
+  })
 }
 
 export async function verify(
@@ -135,8 +179,9 @@ export async function verify(
   fs.writeFileSync(tlaFile, config.tlaCode)
   fs.writeFileSync(cfgFile, generateCfg(config))
 
-  return new Promise(resolve => {
-    const proc = spawn('java', [
+  return runTlaChecker(
+    'java',
+    [
       maxHeap,
       stackSize,
       `-Djava.io.tmpdir=${tmpDir}`,
@@ -149,37 +194,10 @@ export async function verify(
       '-metadir',
       tmpDir,
       tlaFile,
-    ])
-
-    let stdout = ''
-    proc.stdout.on('data', data => {
-      stdout += data.toString()
-      if (verbosityLevel >= TLC_OUTPUT_VERBOSITY) {
-        process.stdout.write(data.toString())
-      }
-    })
-
-    proc.stderr.on('data', data => {
-      if (verbosityLevel >= TLC_OUTPUT_VERBOSITY) {
-        process.stderr.write(data.toString())
-      }
-    })
-
-    proc.on('close', code => {
-      fs.rmSync(tmpDir, { recursive: true, force: true })
-
-      if (code === TLC_EXIT_SUCCESS) {
-        resolve(right(undefined))
-      } else if (code !== null && isViolationExitCode(code)) {
-        resolve(left(tlcErr('found a counterexample', true, findViolatedInvariant(stdout, config.invariants))))
-      } else {
-        resolve(left(tlcErr('TLC error (see output above)', false)))
-      }
-    })
-
-    proc.on('error', err => {
-      fs.rmSync(tmpDir, { recursive: true, force: true })
-      resolve(left(tlcErr(`Failed to spawn TLC: ${err.message}`, false)))
-    })
-  })
+    ],
+    tmpDir,
+    config.invariants,
+    verbosityLevel,
+    'TLC'
+  )
 }

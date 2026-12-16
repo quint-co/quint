@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## UNRELEASED
 
 ### Added
+
+- `quint verify --backend manyan` checks a spec with the Manyan explicit-state model checker, which `quint` downloads automatically on first use
+
 ### Changed
 ### Deprecated
 ### Removed

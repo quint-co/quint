@@ -16,6 +16,7 @@ import chalk from 'chalk'
 import { QuintEx, QuintModule } from './ir/quintIr'
 import { ApalacheResult, ServerEndpoint, connect, createConfig, fetchApalache } from './apalache'
 import { TlcResult, loadTlcConfig, verify as runTlc } from './tlc'
+import { verify as runManyan } from './manyan'
 import { compileToTlaplus } from './compileToTlaplus'
 import { convertInit } from './ir/initToPredicate'
 import { CLIProcedure, CompiledStage, TracingStage } from './cliCommands'
@@ -47,7 +48,7 @@ import { unreachable } from './util'
 import { LookupTable } from './names/base'
 
 // --------------------------------------------------------------------------------
-// TLC
+// TLC / Manyan
 // --------------------------------------------------------------------------------
 
 export async function verifyWithTlcBackend(
@@ -55,7 +56,26 @@ export async function verifyWithTlcBackend(
   verifying: TracingStage,
   verbosityLevel: number
 ): Promise<CLIProcedure<TracingStage>> {
+  return verifyWithTlaBackend(prev, verifying, verbosityLevel, 'TLC', runTlc)
+}
+
+export async function verifyWithManyanBackend(
+  prev: CompiledStage,
+  verifying: TracingStage,
+  verbosityLevel: number
+): Promise<CLIProcedure<TracingStage>> {
+  return verifyWithTlaBackend(prev, verifying, verbosityLevel, 'Manyan', runManyan)
+}
+
+async function verifyWithTlaBackend(
+  prev: CompiledStage,
+  verifying: TracingStage,
+  verbosityLevel: number,
+  label: string,
+  runChecker: typeof runTlc
+): Promise<CLIProcedure<TracingStage>> {
   const args = prev.args
+  const tag = `[${label}]`
 
   const removeRuns = (module: QuintModule): QuintModule => {
     return { ...module, declarations: module.declarations.filter(d => d.kind !== 'def' || d.qualifier !== 'run') }
@@ -72,7 +92,7 @@ export async function verifyWithTlcBackend(
   const parsedSpec = outputJson(verifyingFlat)
 
   if (verbosity.hasProgress(verbosityLevel)) {
-    console.log(chalk.green('[TLC]') + ' Compiling to TLA+ (via Apalache)...')
+    console.log(chalk.green(tag) + ' Compiling to TLA+ (via Apalache)...')
   }
 
   const tlaResult = await compileToTlaplus(args.serverEndpoint, args.apalacheVersion, parsedSpec, verbosityLevel)
@@ -83,18 +103,18 @@ export async function verifyWithTlcBackend(
 
   const tlcRuntimeConfig = loadTlcConfig(args.tlcConfig)
 
-  // Ensure the Apalache distribution is available locally (TLC needs the JAR)
+  // Ensure the Apalache distribution is available locally (for TLC's JAR and Apalache TLA+ modules)
   const distResult = await fetchApalache(args.apalacheVersion, verbosityLevel)
   if (distResult.isLeft()) {
     return cliErr('error', { ...verifying, errors: distResult.value.errors })
   }
 
   if (verbosity.hasProgress(verbosityLevel)) {
-    console.log(chalk.green('[TLC]') + ' Running TLC model checker...\n')
+    console.log(chalk.green(tag) + ` Running ${label} model checker...\n`)
   }
 
   const startMs = Date.now()
-  const tlcResult = await runTlc(
+  const tlcResult = await runChecker(
     {
       tlaCode: tlaResult.value,
       moduleName: prev.main!,
@@ -119,16 +139,19 @@ export async function verifyWithTlcBackend(
     }
   }
 
-  const result = processTlcResult(tlcResult, startMs, verbosityLevel, verifying)
+  const result = processTlcResult(tlcResult, startMs, verbosityLevel, verifying, label)
   const tlaCode = tlaResult.value
-  return searchObservationsOnceVerified(prev, verbosityLevel, result, '[TLC]', unreached, async remaining => {
+  return searchObservationsOnceVerified(prev, verbosityLevel, result, tag, unreached, async remaining => {
     const config = {
       tlaCode,
       moduleName: prev.main!,
       invariants: remaining.map(observationInvariantName),
       hasTemporal: false,
     }
-    return tlcObservationRound(await runTlc(config, args.apalacheVersion, tlcRuntimeConfig, verbosityLevel), remaining)
+    return tlcObservationRound(
+      await runChecker(config, args.apalacheVersion, tlcRuntimeConfig, verbosityLevel),
+      remaining
+    )
   })
 }
 

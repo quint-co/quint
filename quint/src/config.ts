@@ -51,3 +51,7 @@ export function rustEvaluatorDir(version: string): string {
 export function veilDir(): string {
   return path.join(quintConfigDir(), 'veil')
 }
+
+export function manyanDistDir(version: string): string {
+  return path.join(quintConfigDir(), `manyan-dist-${version}`)
+}
