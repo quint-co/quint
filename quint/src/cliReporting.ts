@@ -235,7 +235,8 @@ export function processTlcResult(
   res: Either<TlcError, void>,
   startMs: number,
   verbosityLevel: number,
-  stage: TracingStage
+  stage: TracingStage,
+  backendName: string = 'TLC'
 ): CLIProcedure<TracingStage> {
   const elapsedMs = Date.now() - startMs
 
@@ -248,7 +249,7 @@ export function processTlcResult(
     })
     .mapLeft(err => {
       const status = err.isViolation ? 'violation' : 'failure'
-      const summary = err.isViolation ? 'Found an issue' : 'TLC encountered an error'
+      const summary = err.isViolation ? 'Found an issue' : `${backendName} encountered an error`
       if (verbosity.hasResults(verbosityLevel)) {
         console.log('\n' + chalk.red(`[${status}]`) + ' ' + summary + ' ' + chalk.gray(`(${elapsedMs}ms).`))
       }

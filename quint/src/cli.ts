@@ -432,9 +432,9 @@ const verifyCmd = {
         default: 'localhost:8822',
       })
       .option('backend', {
-        desc: "the backend to use for verification. 'veil' runs Veil's compiled model checker, which it downloads and builds on first use and which checks invariants on every core, and proves an --inductive-invariant with Veil's SMT backend",
+        desc: "the backend to use for verification. 'manyan' runs the Manyan explicit-state model checker (downloaded on first use). 'veil' runs Veil's compiled model checker, which it downloads and builds on first use and which checks invariants on every core, and proves an --inductive-invariant with Veil's SMT backend",
         type: 'string',
-        choices: ['apalache', 'tlc', 'veil'],
+        choices: ['apalache', 'tlc', 'manyan', 'veil'],
         default: 'apalache',
       })
       .option('tlc-config', {
@@ -463,7 +463,7 @@ const verifyCmd = {
   //      })
   handler: (args: any) => {
     if (args.verbosity === undefined) {
-      args.verbosity = args.backend === 'tlc' ? 3 : verbosity.defaultLevel
+      args.verbosity = args.backend === 'tlc' || args.backend === 'manyan' ? 3 : verbosity.defaultLevel
     }
     load(args)
       .then(chainCmd(parse))
