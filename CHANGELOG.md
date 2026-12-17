@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Type checking no longer copies a type once for every level of its nesting, which made specs with deeply nested record and sum types several times slower to check
 - Giving `--seed` more than once, e.g. `--seed=1 --seed=2`, is now reported as `--seed can not be specified more than once`, like for other options. Before, the error was `--seed must be a big integer, found: 1,2`
 - `quint verify --backend veil` no longer fails with a Lean type mismatch when a spec uses `st` or `th` as an identifier, and keeps escaped identifiers distinct from existing names ending in `_`
+- `quint verify --backend veil` no longer fails with a Lean type mismatch when a spec names a definition, parameter or value `x_conc` next to a state variable `x`, and `--proofs` accepts a temporal property named `e` or `i`
 
 ### Security
 

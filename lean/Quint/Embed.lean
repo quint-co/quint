@@ -188,10 +188,14 @@ def Ctx.asCtor (ctx : Ctx) : IR.Expr → Option (String × Option IR.Expr)
 
 /-- A name of the module for a Quint label or variable, with a trailing `_` when Veil or Lean already
 takes it, or the module does: in `veil module m`, Veil's own `m.Theory` would read as a field of `m`.
-Names already ending in `_` after a reserved name get an extra `_` to stay injective. -/
+Names already ending in `_` after a reserved name get an extra `_` to stay injective. A name ending in
+`_conc` is reserved too: around an assertion, a ghost definition or a temporal property, Veil binds the
+stored value of each state field `f` as `f_conc` (`withTheoryAndState` in
+`Veil/Frontend/DSL/Module/Util/Assertions.lean`), which would capture a Quint name such as `x_conc`. -/
 def escaped (s : String) : M String := do
   let base := (s.dropEndWhile (· == '_')).copy
-  let s := if veilNames.contains base || leanKeywords.contains base then s ++ "_" else s
+  let reserved := veilNames.contains base || leanKeywords.contains base || base.endsWith "_conc"
+  let s := if reserved then s ++ "_" else s
   let main := (← read).main.name
   let s := match s.dropPrefix? main with
     | some rest => if rest.all (· == '_') then s ++ "_" else s
