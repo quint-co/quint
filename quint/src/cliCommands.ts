@@ -938,6 +938,19 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
   }
 }
 
+function exitAfterFlush(code: number): void {
+  // process.exit() drops output not yet written to stdout/stderr (e.g. when piped)
+  if (process.stdout.writableLength > 0 || process.stderr.writableLength > 0) {
+    process.stdout.write('', () => {
+      process.stderr.write('', () => {
+        process.exit(code)
+      })
+    })
+  } else {
+    process.exit(code)
+  }
+}
+
 /** Write the OutputStage of the procedureStage as JSON, if --out is set
  * Otherwise, report any stage errors to STDOUT
  */
@@ -952,7 +965,7 @@ export function outputResult(result: CLIProcedure<ProcedureStage>): void {
         console.log(chalk.gray(`Use --seed=0x${stage.seed.toString(16)} --backend=${backend} to reproduce.`))
       }
 
-      process.exit(0)
+      exitAfterFlush(0)
     })
     .mapLeft(({ msg, stage }) => {
       const { args, errors, sourceCode } = stage
@@ -973,7 +986,7 @@ export function outputResult(result: CLIProcedure<ProcedureStage>): void {
           console.error(`error: ${msg}`)
         }
       }
-      process.exit(1)
+      exitAfterFlush(1)
     })
 }
 

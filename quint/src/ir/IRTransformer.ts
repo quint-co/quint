@@ -137,7 +137,7 @@ export function transformModule(transformer: IRTransformer, quintModule: ir.Quin
  * @returns the transformed Quint type
  */
 export function transformType(transformer: IRTransformer, type: t.QuintType): t.QuintType {
-  let newType = cloneDeep(type)
+  let newType = { ...type }
   if (transformer.enterType) {
     newType = transformer.enterType(newType)
   }
@@ -543,7 +543,7 @@ function transformExpression(transformer: IRTransformer, expr: ir.QuintEx): ir.Q
  * @returns the transformed Quint row
  */
 export function transformRow(transformer: IRTransformer, row: t.Row): t.Row {
-  let newRow = cloneDeep(row)
+  let newRow = { ...row }
   if (transformer.enterRow) {
     newRow = transformer.enterRow(newRow)
   }

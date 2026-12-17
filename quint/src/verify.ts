@@ -248,7 +248,11 @@ export async function verifyWithApalacheBackend(
     }
   }
 
-  const loadedConfig = loadApalacheConfig(prev, args.apalacheConfig)
+  const loadedConfigResult = loadApalacheConfig(prev, args.apalacheConfig)
+  if (loadedConfigResult.isLeft()) {
+    return left(loadedConfigResult.value)
+  }
+  const loadedConfig = loadedConfigResult.value
 
   const verifyingFlat = { ...prev, modules: [prev.mainModule] }
   const parsedSpec = outputJson(verifyingFlat)

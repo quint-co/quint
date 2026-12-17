@@ -30,6 +30,14 @@ library on first use, through the elan on PATH or else one it installs, and mode
 checks them in a run of its own. An `--inductive-invariant` is proved by Veil's SMT backend instead, in
 the encoding of `(smt := true)`, in the phases that the Apalache backend checks it in.
 
+The model checker of a spec is compiled at its first check, into a binary of about 100 MB under
+`.lake/quint_checkers` in the workspace. A later check of the same spec runs that binary again without
+loading the spec in Lean. A check that compiles a checker then deletes all but the 4 checkers used last,
+and any used in the last minute. To keep another number, set the environment variable `QUINT_VEIL_CHECKERS`
+to a positive integer. When it is empty, the number is 4. Any other value fails the check before Veil is
+set up. The checks of one `QUINT_HOME` and version of Veil share the workspace, so a check with a smaller
+number deletes checkers that another check kept.
+
 The definitions that are named by `--state-constraints` are passed as `(stateConstraints := […])` to both
 checks. A state in which a state constraint fails is neither counted, checked against the invariants, nor
 explored, as in Quint's own model checker. For example, `n` in `quint/testFixture/veil/counter.qnt` grows without
