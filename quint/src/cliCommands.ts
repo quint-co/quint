@@ -929,12 +929,7 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
           errors: collisions.map(mkErrorMessage(compiled.sourceMap)),
         })
       }
-      const toTlaResult = await compileToTlaplus(
-        args.serverEndpoint,
-        args.apalacheVersion,
-        outputStage,
-        verbosityLevel
-      )
+      const toTlaResult = await compileToTlaplus(args.serverEndpoint, args.apalacheVersion, outputStage, verbosityLevel)
 
       return toTlaResult
         .mapRight(tla => {
