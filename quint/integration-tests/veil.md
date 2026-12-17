@@ -56,6 +56,24 @@ check
 [ok] No violation found (duration).
 ```
 
+### Refuses a number of kept checkers that is not a positive integer
+
+`QUINT_VEIL_CHECKERS` sets how many compiled checkers a check keeps when it
+compiles one. A value that is not a positive integer fails the check before
+Veil is set up, and the error is all that the check prints.
+
+<!-- !test in refuses an invalid number of kept checkers -->
+```
+QUINT_VEIL_CHECKERS=0 quint verify --backend veil ./testFixture/veil/counter.qnt \
+  --state-constraints belowFive 2>&1
+```
+
+<!-- !test exit 1 -->
+<!-- !test out refuses an invalid number of kept checkers -->
+```
+error: QUINT_VEIL_CHECKERS must be a positive integer, found: 0
+```
+
 ### Explores only the states where the state constraints hold
 
 The counter of [counter.qnt](../testFixture/veil/counter.qnt) grows without
