@@ -52,6 +52,7 @@ import { compileToTlaplus } from './compileToTlaplus'
 import { Evaluator } from './runtime/impl/evaluator'
 import { NameResolver } from './names/resolver'
 import { convertInit } from './ir/initToPredicate'
+import { findTlaplusNameCollisions } from './tlaplusNames'
 import { CommandWrapper } from './rust/commandWrapper'
 import {
   cliErr,
@@ -914,6 +915,13 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
       process.stdout.write(parsedSpecJson)
       return right(compiled)
     case 'tlaplus': {
+      const collisions = findTlaplusNameCollisions(main.value)
+      if (collisions.length > 0) {
+        return cliErr('Names collide in TLA+', {
+          ...compiled,
+          errors: collisions.map(mkErrorMessage(compiled.sourceMap)),
+        })
+      }
       const toTlaResult = await compileToTlaplus(
         args.serverEndpoint,
         args.apalacheVersion,
