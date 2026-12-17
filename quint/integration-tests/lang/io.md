@@ -250,6 +250,20 @@ quint compile --target json ../examples/language-features/booleans.qnt  | jq '.m
 "booleans"
 ```
 
+### Can compile to JSON larger than a pipe buffer
+
+When stdout is a pipe, the whole output must be written before the process exists, not only the first 64KiB.
+
+<!-- !test in compile through a pipe -->
+```
+quint compile --target json ../examples/tutorials/coin.qnt | jq '.main'
+```
+
+<!-- !test out compile through a pipe -->
+```
+"coin"
+```
+
 ### Flattens modules on compile with `--flatten`
 
 <!-- !test in compile flatten=true -->
@@ -370,4 +384,17 @@ quint run ./examples/language-features/counters.qnt --max-steps 10 --max-steps 1
 <!-- !test err non-array options set more than once -->
 ```text
 --max-steps can not be specified more than once
+```
+
+### Error when --seed is set more than once
+
+<!-- !test in seed set more than once -->
+```sh
+quint run ./examples/language-features/counters.qnt --seed=1 --seed=2 --backend=rust
+```
+
+<!-- !test exit 1 -->
+<!-- !test err seed set more than once -->
+```text
+--seed can not be specified more than once
 ```

@@ -8,7 +8,7 @@ import { QuintEx } from './ir/quintIr'
 import { QuintError, quintErrorToString } from './quintError'
 import { walkExpression } from './ir/IRVisitor'
 
-import { CompiledStage, TypecheckedStage } from './cliCommands'
+import { CompiledStage, ErrResult, TypecheckedStage } from './cliCommands'
 import { readFileSync } from 'fs'
 import { DefinitionsByName } from './names/base'
 import { ApalacheConfig } from './apalache'
@@ -252,12 +252,20 @@ export function addItfHeader(source: string, status: string, traceInJson: any): 
   }
 }
 
-export function loadApalacheConfig(stage: CompiledStage, apalacheConfig: string | undefined): ApalacheConfig {
+/**
+ * Load the Apalache config from the file `apalacheConfig`, if any.
+ *
+ * @returns the parsed config (empty if no file is given), or an error if the file cannot be read or parsed.
+ */
+export function loadApalacheConfig(
+  stage: CompiledStage,
+  apalacheConfig: string | undefined
+): Either<ErrResult, ApalacheConfig> {
   try {
     if (apalacheConfig) {
-      return JSON.parse(readFileSync(apalacheConfig, 'utf-8'))
+      return right(JSON.parse(readFileSync(apalacheConfig, 'utf-8')))
     } else {
-      return {}
+      return right({})
     }
   } catch (err: any) {
     return cliErr(`failed to read Apalache config: ${err.message}`, { ...stage, errors: [], sourceCode: new Map() })
