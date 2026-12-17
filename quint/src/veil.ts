@@ -81,11 +81,12 @@ const ELAN_SHA256: Readonly<Record<string, string>> = {
 export const VEIL_OUTPUT_VERBOSITY = 4
 
 /**
- * How much of a process's output is kept, in characters. A checker on an infinite
- * state space reports progress until it is stopped, more than a string holds; what
- * is read back, the result and its trace, comes last.
+ * How much of a process's output is kept, in characters, but for its last document,
+ * which is kept whole. A checker on an infinite state space reports progress until it
+ * is stopped, more than a string holds; what is read back, the result and its trace,
+ * comes last.
  */
-const OUTPUT_KEPT = 8 * 1024 * 1024
+export const OUTPUT_KEPT = 8 * 1024 * 1024
 
 /** The files that pin the workspace's dependencies: Veil, what Veil needs, and Lean. */
 const DEPENDENCY_FILES = ['lakefile.lean', 'lean-toolchain', 'lake-manifest.json']
@@ -1027,7 +1028,7 @@ interface RunResult {
  * Run `cmd` to completion with its stdin open, as Veil's checker stops as soon as its
  * stdin closes, and collect its output.
  */
-function run(
+export function run(
   cmd: string,
   args: string[],
   cwd: string,
@@ -1040,12 +1041,29 @@ function run(
     proc.stdout.setEncoding('utf8')
     proc.stderr.setEncoding('utf8')
     let output = ''
+    // Where the last document starts in `output`, and whether `output` ends a line. A document starts at a line
+    // that is not indented: the checker prints a progress report on one line, and its result on many lines, each
+    // indented but the first.
+    let documentStart = 0
+    let lineEnded = false
     const collect = (data: string) => {
+      if (lineEnded && data[0] !== ' ') {
+        documentStart = output.length
+      }
+      for (let i = data.indexOf('\n'); i !== -1 && i + 1 < data.length; i = data.indexOf('\n', i + 1)) {
+        if (data[i + 1] !== ' ') {
+          documentStart = output.length + i + 1
+        }
+      }
+      lineEnded = data.endsWith('\n')
       output += data
-      // Twice the limit before trimming, so that a trim is rare; cut at a line, where a document starts.
-      if (output.length > 2 * OUTPUT_KEPT) {
-        const kept = output.slice(-OUTPUT_KEPT)
-        output = kept.slice(kept.indexOf('\n') + 1)
+      // Twice the limit before trimming, so that a trim is rare; cut where a document starts, and before the
+      // last document when it is longer than what is kept, so that the result is read whole.
+      if (output.length > 2 * OUTPUT_KEPT && documentStart > 0) {
+        const cut = output.length - OUTPUT_KEPT
+        const start = documentStart <= cut ? documentStart : cut + output.slice(cut).search(/\n[^ ]/) + 1
+        output = output.slice(start)
+        documentStart -= start
       }
       if (verbosityLevel >= VEIL_OUTPUT_VERBOSITY) {
         process.stdout.write(data)
