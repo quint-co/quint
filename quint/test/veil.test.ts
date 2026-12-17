@@ -15,6 +15,7 @@ import { tmpdir } from 'os'
 import { basename, delimiter, dirname, join } from 'path'
 import {
   OUTPUT_KEPT,
+  OutputCollector,
   builtBinary,
   check,
   checkerArgs,
@@ -451,6 +452,86 @@ describe('the output collected from a checker', () => {
     assert.isAtMost(output.length, 2 * OUTPUT_KEPT)
     assert.isTrue(output.startsWith(`${progress}\n`), 'the output starts with a whole report')
     assert.deepEqual(readOutcome(output, []), { kind: 'ok', exploredStates: 288 })
+  })
+
+  describe('with small limits', () => {
+    // Kept: 100 characters, and a document up to 1,000 characters long.
+    const collector = () => new OutputCollector(100, 1_000)
+    const reports = `${progress}\n`.repeat(5)
+    // A result over many lines, each indented but the first, of about 14 characters a line.
+    const result = (lines: number) =>
+      leanPretty({ result: 'found_violation', trace: Array.from({ length: lines }, (_, i) => `s${i}`) }) + '\n'
+
+    /** Feed `text` to `c` as `stream` prints it, in chunks of `size`, and return the longest `c` kept on the way. */
+    function feed(c: OutputCollector, stream: 'stdout' | 'stderr', text: string, size = 7): number {
+      let longest = 0
+      for (let i = 0; i < text.length; i += size) {
+        c.collect(stream, text.slice(i, i + size))
+        longest = Math.max(longest, c.text.length)
+      }
+      return longest
+    }
+
+    it('keeps a result whole when more output follows it', () => {
+      const c = collector()
+      const long = result(30)
+      assert.isAbove(long.length, 200, 'the result is trimmed as it arrives')
+      feed(c, 'stdout', reports + long)
+      feed(c, 'stdout', '\n')
+      feed(c, 'stderr', 'warning: done\n')
+
+      assert.equal(c.text, `${long}\nwarning: done\n`)
+    })
+
+    it('keeps a result longer than what is kept but shorter than twice that, after progress', () => {
+      const c = collector()
+      const medium = result(10)
+      assert.isAbove(medium.length, 100)
+      assert.isBelow(medium.length, 200)
+      feed(c, 'stdout', reports + medium)
+
+      assert.equal(c.text, medium)
+    })
+
+    it('keeps the start of a document when another stream prints inside one of its lines', () => {
+      const c = collector()
+      const long = result(30)
+      const inside = long.indexOf('"s3"')
+      feed(c, 'stdout', reports)
+      feed(c, 'stdout', long.slice(0, inside), long.length)
+      feed(c, 'stderr', 'warning\n')
+      feed(c, 'stdout', long.slice(inside), long.length)
+
+      assert.isTrue(c.text.startsWith('{\n "result"'), c.text.slice(0, 40))
+    })
+
+    it('cuts a document longer than the document limit', () => {
+      const c = collector()
+      const huge = result(500)
+      assert.isAbove(huge.length, 1_000)
+      const longest = feed(c, 'stdout', reports + huge)
+
+      assert.isAtMost(longest, 1_000 + 7)
+      assert.isAtMost(c.text.length, 200)
+      assert.isTrue(huge.endsWith(c.text), 'what is kept is the end of the document')
+      assert.isTrue(c.text.startsWith(' '), 'the document is cut where a line starts')
+    })
+
+    it('keeps output without a line break within the document limit', () => {
+      const c = collector()
+      const longest = feed(c, 'stderr', 'x'.repeat(5_000))
+
+      assert.isAtMost(longest, 1_000 + 7)
+      assert.isAtMost(c.text.length, 200)
+    })
+
+    it('keeps at most twice the output kept of progress, cut where a report starts', () => {
+      const c = collector()
+      const longest = feed(c, 'stdout', reports.repeat(20))
+
+      assert.isAtMost(longest, 200 + 7)
+      assert.isTrue(c.text.startsWith(`${progress}\n`), 'the output starts with a whole report')
+    })
   })
 
   /** What `run` collects from a process that prints `text`. */
