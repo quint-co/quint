@@ -134,6 +134,13 @@ interface OutputStage {
   violated?: string[]
   /** How many states a model checker explored when it found no violation. */
   exploredStates?: number
+  /** With `exploredStates` from Veil's search of invariants: how many transitions it explored. */
+  exploredTransitions?: number
+  /**
+   * With `exploredStates` from Veil's search of invariants: the steps of the longest of the shortest executions
+   * that reach each state, one less than the depth that TLC reports when it runs with one worker.
+   */
+  diameter?: number
   /** How long a verification took, in milliseconds. */
   elapsedMs?: number
   /** The observations that a verification reached. */
@@ -849,6 +856,8 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
     ? '--proofs'
     : prev.args.stateConstraints && prev.args.stateConstraints.length > 0
     ? '--state-constraints'
+    : prev.args.mbt
+    ? '--mbt'
     : undefined
   if (veilOnly !== undefined && prev.args.backend !== 'veil') {
     const scope = veilOnly === '--trust-smt' ? 'a Veil proof check' : '--backend veil'
