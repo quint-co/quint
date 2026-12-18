@@ -191,15 +191,45 @@ function handleRpcError(error: any): ApalacheResult<any> {
   return err(error.details ?? error.message ?? error)
 }
 
+/**
+ * Build a string sent to Apalache, or explain why the spec is too large for it.
+ *
+ * Apalache's server receives the spec as text inside one string, and refuses a source that is a path to a file
+ * (see `RemoteConfigValidator` in Apalache). V8 limits a string to about 2^29 characters, so the JSON of a very
+ * large spec cannot be sent at all.
+ */
+export function stringForApalache(build: () => string): ApalacheResult<string> {
+  try {
+    return right(build())
+  } catch (e) {
+    if (isStringTooLong(e)) {
+      return err(
+        'the spec is too large to be sent to Apalache: its JSON representation is longer than the longest string ' +
+          'that JavaScript supports'
+      )
+    }
+    throw e
+  }
+}
+
+function isStringTooLong(e: unknown): boolean {
+  // Concatenation and JSON.stringify raise RangeError('Invalid string length'), Buffer.toString ERR_STRING_TOO_LONG.
+  return (
+    (e instanceof RangeError && e.message.includes('Invalid string length')) ||
+    (e as NodeJS.ErrnoException | undefined)?.code === 'ERR_STRING_TOO_LONG'
+  )
+}
+
 // Construct the Apalache interface around the cmdExecutor
 function apalache(cmdExecutor: AsyncCmdExecutor): Apalache {
-  const check = async (c: ApalacheConfig): Promise<ApalacheResult<void>> => {
-    return cmdExecutor.run({ cmd: 'CHECK', config: JSON.stringify(c) }).then(handleResponse, handleRpcError)
-  }
+  const run = (cmd: string, c: ApalacheConfig): Promise<ApalacheResult<any>> =>
+    stringForApalache(() => JSON.stringify(c)).asyncChain(config =>
+      cmdExecutor.run({ cmd, config }).then(handleResponse, handleRpcError)
+    )
 
-  const tla = async (c: ApalacheConfig): Promise<ApalacheResult<string>> => {
-    return cmdExecutor.run({ cmd: 'TLA', config: JSON.stringify(c) }).then(handleResponse, handleRpcError)
-  }
+  const check = async (c: ApalacheConfig): Promise<ApalacheResult<void>> => run('CHECK', c)
+
+  const tla = async (c: ApalacheConfig): Promise<ApalacheResult<string>> => run('TLA', c)
 
   return { check, tla }
 }

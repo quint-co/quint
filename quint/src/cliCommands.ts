@@ -10,7 +10,7 @@
 import type { ProofCheck } from './veilProofs'
 import type { KeysInvariant } from './veilKeys'
 import type { SymbolicSummary, SynthesisSummary } from './verifyVeil'
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, readFileSync, writeFileSync } from 'fs'
 import * as readline from 'readline'
 import { basename, dirname, resolve } from 'path'
 import { cwd } from 'process'
@@ -69,6 +69,7 @@ import {
   prepareOnTrace,
   printViolatedInvariants,
   printViolatedInvariantsByIndex,
+  writeFileAtomically,
   writeOutputToJson,
   writeToJson,
 } from './cliReporting'
@@ -890,7 +891,7 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
   return verifyWithApalacheBackend(prev, verifying, verbosityLevel)
 }
 
-/** output a compiled spec in the format specified in the `compiled.args.target` to stdout
+/** Output a compiled spec in the requested format to --out or stdout.
  *
  * @param compiled The result of a preceding compile stage
  */
@@ -899,6 +900,11 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
   const args = compiled.args
   const verbosityLevel = deriveVerbosity(args)
   const target = (compiled.args.target as string).toLowerCase()
+  const targetFile: string | undefined = target === 'tlaplus' ? args.out : undefined
+  if (target === 'tlaplus' && args.out !== undefined) {
+    // Reserve the target before conversion or backend execution; error stages must never write JSON there.
+    compiled = { ...compiled, args: { ...args, out: undefined } }
+  }
 
   const removeRuns = (module: QuintModule): QuintModule => {
     return { ...module, declarations: module.declarations.filter(d => d.kind !== 'def' || d.qualifier !== 'run') }
@@ -916,11 +922,13 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
     })
   }
 
-  const parsedSpecJson = outputJson({ ...compiled, modules: [main.value], table: compiled.table })
+  const outputStage = { ...compiled, modules: [main.value], table: compiled.table }
   switch (target) {
     case 'json':
-      process.stdout.write(parsedSpecJson)
-      return right(compiled)
+      if (args.out) writeOutputToJson(args.out, outputStage)
+      else await outputJson(outputStage, process.stdout)
+      // The target has already been written; outputResult must not overwrite it.
+      return right({ ...compiled, args: { ...args, out: undefined } })
     case 'tlaplus': {
       const collisions = findTlaplusNameCollisions(main.value)
       if (collisions.length > 0) {
@@ -929,15 +937,12 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
           errors: collisions.map(mkErrorMessage(compiled.sourceMap)),
         })
       }
-      const toTlaResult = await compileToTlaplus(
-        args.serverEndpoint,
-        args.apalacheVersion,
-        parsedSpecJson,
-        verbosityLevel
-      )
+      const toTlaResult = await compileToTlaplus(args.serverEndpoint, args.apalacheVersion, outputStage, verbosityLevel)
+
       return toTlaResult
         .mapRight(tla => {
-          process.stdout.write(tla) // Write out, since all went right
+          if (targetFile) writeFileAtomically(targetFile, fd => writeFileSync(fd, tla))
+          else process.stdout.write(tla)
           return compiled
         })
         .mapLeft(err => {
@@ -966,14 +971,14 @@ function exitAfterFlush(code: number): void {
   }
 }
 
-/** Write the OutputStage of the procedureStage as JSON, if --out is set
- * Otherwise, report any stage errors to STDOUT
+/** Write stage JSON to --out for non-TLA commands. A TLA destination is reserved for generated code.
+ * Otherwise, report stage errors to stderr.
  */
 export function outputResult(result: CLIProcedure<ProcedureStage>): void {
   result
     .map(stage => {
       const verbosityLevel = deriveVerbosity(stage.args)
-      if (stage.args.out) {
+      if (stage.args.out && String(stage.args.target ?? '').toLowerCase() !== 'tlaplus') {
         writeOutputToJson(stage.args.out, stage)
       } else if (!stage.args.outItf && stage.seed && verbosity.hasResults(verbosityLevel)) {
         const backend = stage.args.backend ?? 'typescript'
@@ -985,7 +990,7 @@ export function outputResult(result: CLIProcedure<ProcedureStage>): void {
     .mapLeft(({ msg, stage }) => {
       const { args, errors, sourceCode } = stage
       const verbosityLevel = deriveVerbosity(args)
-      if (args.out) {
+      if (args.out && String(args.target ?? '').toLowerCase() !== 'tlaplus') {
         writeOutputToJson(args.out, { ...stage, message: msg })
       } else {
         const finders = createFinders(sourceCode!)
