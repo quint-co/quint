@@ -13,7 +13,7 @@
  * @module
  */
 
-import { ApalacheResult, ServerEndpoint, connect } from './apalache'
+import { ApalacheResult, ServerEndpoint, connect, stringForApalache } from './apalache'
 import { ProcedureStage, stage } from './cliCommands'
 import { jsonStringOfOutputStage } from './cliReporting'
 import { IRVisitor, walkModule } from './ir/IRVisitor'
@@ -129,9 +129,12 @@ export function projectStageForApalache(stage: ProcedureStage): ApalacheOutputSt
   }
 }
 
-/** Serialize the projected Apalache transport payload for a post-preparation stage. */
-export function apalacheSpecJson(stage: ProcedureStage): string {
-  return jsonStringOfOutputStage(projectStageForApalache(stage))
+/**
+ * Serialize the projected Apalache transport payload for a post-preparation stage,
+ * or explain that it is too large to be sent to Apalache.
+ */
+export function apalacheSpecJson(stage: ProcedureStage): ApalacheResult<string> {
+  return stringForApalache(() => jsonStringOfOutputStage(projectStageForApalache(stage)))
 }
 
 /**
@@ -153,11 +156,15 @@ export async function compileToTlaplus(
   stage: ProcedureStage,
   verbosityLevel: number
 ): Promise<ApalacheResult<string>> {
+  const spec = apalacheSpecJson(stage)
+  if (spec.isLeft()) {
+    return spec
+  }
   const config = {
     source: {
       kind: 'string',
       format: 'qnt',
-      content: apalacheSpecJson(stage),
+      content: spec.value,
     },
   }
   const connectionResult = await connect(serverEndpoint, apalacheVersion, verbosityLevel)
