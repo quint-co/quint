@@ -262,7 +262,11 @@ export async function verifyWithApalacheBackend(
   const loadedConfig = loadedConfigResult.value
 
   const verifyingFlat = { ...prev, modules: [prev.mainModule] }
-  const parsedSpec = apalacheSpecJson(verifyingFlat)
+  const parsedSpecResult = apalacheSpecJson(verifyingFlat)
+  if (parsedSpecResult.isLeft()) {
+    return cliErr(parsedSpecResult.value.explanation, { ...verifying, errors: parsedSpecResult.value.errors })
+  }
+  const parsedSpec = parsedSpecResult.value
 
   const invariantsList = prev.invariants
   const invariantsString = invariantsList.join(' and ')

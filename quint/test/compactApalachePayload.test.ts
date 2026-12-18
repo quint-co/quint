@@ -281,7 +281,7 @@ describe('Apalache post-preparation metadata projection', () => {
     assert.isFalse(projected.types.has(403n), 'missing assume type entry must not be synthesized')
 
     // Serialized Apalache payload contains strictly Apalache's four fields.
-    const serialized = JSON.parse(apalacheSpecJson(stage))
+    const serialized = JSON.parse(apalacheSpecJson(stage).unwrap())
     assert.deepEqual(Object.keys(serialized).sort(), ['modules', 'stage', 'table', 'types'])
     assert.deepEqual(serialized.table['201'], { kind: 'def', id: 9001, name: 'helper' })
     assert.deepEqual(serialized.types['9001'].typeVariables, ['a'])
@@ -433,6 +433,53 @@ describe('post-convertInit compact RPC transport and #2112 output contracts', ()
     assert.isTrue(compiled.table.has(999n))
   })
 
+  it('reports a spec too large to be sent to Apalache without connecting to it', async () => {
+    const compiled = syntheticCompiledStage()
+    const [main] = compiled.modules
+    const tooLarge = Object.defineProperty({ ...main }, 'declarations', {
+      get(): never {
+        throw new RangeError('Invalid string length')
+      },
+    })
+    let connected = false
+    Object.assign(apalache, {
+      connect: async () => {
+        connected = true
+        return left({ explanation: 'must not connect', errors: [] })
+      },
+    })
+    const result = await compileToTlaplus(
+      { hostname: 'localhost', port: 8822 },
+      '0.62.4',
+      { ...compiled, modules: [tooLarge] },
+      0
+    )
+    assert.isFalse(connected)
+    if (result.isRight()) throw new Error('expected an error')
+    assert.match(result.value.explanation, /too large to be sent to Apalache/)
+  })
+
+  it('reports only overlong strings as too large for Apalache', () => {
+    const tooLarge = apalache.stringForApalache(() => {
+      throw new RangeError('Invalid string length')
+    })
+    assert.isTrue(tooLarge.isLeft())
+    const fromBuffer = apalache.stringForApalache(() => {
+      throw Object.assign(new Error('Cannot create a string longer than 0x1fffffe8 characters'), {
+        code: 'ERR_STRING_TOO_LONG',
+      })
+    })
+    assert.isTrue(fromBuffer.isLeft())
+    assert.throws(
+      () =>
+        apalache.stringForApalache(() => {
+          throw new RangeError('Maximum call stack size exceeded')
+        }),
+      /Maximum call stack/
+    )
+    assert.deepEqual(apalache.stringForApalache(() => 'spec').unwrap(), 'spec')
+  })
+
   it('preserves explicit remote server endpoints in compileToTlaplus', async () => {
     const compiled = syntheticCompiledStage()
     const remote = { hostname: 'apalache.remote.example', port: 9912 }
@@ -442,7 +489,7 @@ describe('post-convertInit compact RPC transport and #2112 output contracts', ()
         return right({
           tla: async (config: { source: { kind: string; format: string; content: string } }) => {
             assert.deepEqual(config, {
-              source: { kind: 'string', format: 'qnt', content: apalacheSpecJson(compiled) },
+              source: { kind: 'string', format: 'qnt', content: apalacheSpecJson(compiled).unwrap() },
             })
             return left({ explanation: 'mocked remote endpoint boundary', errors: [] })
           },
