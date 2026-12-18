@@ -30,6 +30,7 @@ module counter {
   var label: str
   action init = all { x' = 123456789012345678901234567890, label' = "héllo ✓ 😀" }
   action step = all { x' = x + 1, label' = label }
+  run twoSteps = init.then(step).then(step)
 }
 `
 
@@ -178,6 +179,17 @@ describe('quint compile --target tlaplus', () => {
     assert.sameMembers(Object.keys(spec), ['stage', 'modules', 'types', 'table'])
     for (const entry of Object.values(spec.table)) {
       assert.sameMembers(Object.keys(entry as object), ['kind', 'id', 'name'])
+    }
+  })
+
+  it('sends Apalache no lookup table entry for a name that its module does not use', async () => {
+    const sent = mockApalache(left({ explanation: 'stop', errors: [] }))
+    await runCompile(await compileCounter({ target: 'tlaplus' }))
+
+    const spec = JSON.parse(sent[0])
+    const modules = JSON.stringify(spec.modules)
+    for (const id of Object.keys(spec.table)) {
+      assert.include(modules, `"id":${id},`)
     }
   })
 
