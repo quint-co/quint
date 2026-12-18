@@ -23,8 +23,8 @@ import { postprocessTlaplus } from './tlaplusPostprocessing'
 import { TypeScheme } from './types/base'
 
 /**
- * Subset of `LookupDefinition` read by Apalache v0.62.4's `QuintLookupTableEntry`
- * (`QuintIR.scala:96-100`). Apalache does not deserialize definition bodies, annotations, or provenance.
+ * Subset of `LookupDefinition` read by Apalache's `QuintLookupTableEntry`.
+ * Apalache does not deserialize definition bodies, annotations, or provenance.
  */
 export interface ApalacheLookupEntry {
   kind: LookupDefinition['kind']
@@ -33,8 +33,8 @@ export interface ApalacheLookupEntry {
 }
 
 /**
- * Minimal stage view consumed by Apalache v0.62.4's `QuintOutput` decoder
- * (`QuintIR.scala:105-113`), which reads only `stage`, `modules`, `types`, and `table`.
+ * Minimal stage view consumed by Apalache's `QuintOutput` decoder,
+ * which reads only `stage`, `modules`, `types`, and `table`.
  */
 export interface ApalacheOutputStage {
   stage: stage
@@ -89,7 +89,7 @@ export function collectModuleIrIds(modules: readonly QuintModule[]): Set<bigint>
 }
 
 /**
- * Build a post-preparation transport view containing only the metadata Apalache v0.62.4 reads:
+ * Build a post-preparation transport view containing only the metadata Apalache reads:
  * - `table`: entries keyed by module IR IDs `S`, projected to `{ kind, id, name }`;
  * - `types`: complete existing `TypeScheme`s keyed by `S` union every retained table target's `.id`;
  * - omits `effects` and other stage fields unread by `QuintOutput`.
