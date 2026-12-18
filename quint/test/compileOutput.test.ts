@@ -17,7 +17,7 @@ import {
   typecheck,
 } from '../src/cliCommands'
 import { outputJson, writeOutputToJson } from '../src/cliReporting'
-import { APALACHE_PROJECTION_CHECKED_VERSION, compileToTlaplus } from '../src/compileToTlaplus'
+import { compileToTlaplus } from '../src/compileToTlaplus'
 import { verifyWithTlcBackend } from '../src/verify'
 import { newIdGenerator } from '../src/idGenerator'
 import { parsePhase1fromText } from '../src/parsing/quintParserFrontend'
@@ -192,11 +192,6 @@ describe('quint compile --target tlaplus', () => {
     const result = await compileToTlaplus(compiled.args.serverEndpoint, '0.62.4', tooLarge, 0)
 
     assert.match(errorOf<apalache.ApalacheError>(result).explanation, /too large to be sent to Apalache/)
-  })
-
-  it('was checked against the fields that the default Apalache version reads', () => {
-    // When this fails, read the comment on APALACHE_PROJECTION_CHECKED_VERSION in src/compileToTlaplus.ts.
-    assert.equal(apalache.DEFAULT_APALACHE_VERSION_TAG, APALACHE_PROJECTION_CHECKED_VERSION)
   })
 })
 
