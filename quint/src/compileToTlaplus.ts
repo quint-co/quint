@@ -23,8 +23,20 @@ import { postprocessTlaplus } from './tlaplusPostprocessing'
 import { TypeScheme } from './types/base'
 
 /**
- * Subset of `LookupDefinition` read by Apalache v0.62.4's `QuintLookupTableEntry`
- * (`QuintIR.scala:96-100`). Apalache does not deserialize definition bodies, annotations, or provenance.
+ * The version of Apalache whose Quint decoder `projectStageForApalache` was checked against.
+ *
+ * The projection drops every field that Apalache's decoder (`QuintOutput` and `QuintLookupTableEntry` in
+ * `tla-io/src/main/scala/at/forsyte/apalache/io/quint/QuintIR.scala`) does not read, and that decoder fails on a
+ * missing field. It has read the same fields from v0.44.0 to v0.62.4, so `--apalache-version` may name any of them.
+ * Before changing `DEFAULT_APALACHE_VERSION_TAG`, check that the new version reads no other field of the stage or
+ * of a lookup table entry, extend the projection if it does, and then update this constant: a test compares the two.
+ */
+export const APALACHE_PROJECTION_CHECKED_VERSION = '0.62.4'
+
+/**
+ * Subset of `LookupDefinition` read by Apalache's `QuintLookupTableEntry`
+ * (see `APALACHE_PROJECTION_CHECKED_VERSION`). Apalache does not deserialize definition bodies, annotations, or
+ * provenance.
  */
 export interface ApalacheLookupEntry {
   kind: LookupDefinition['kind']
@@ -33,8 +45,8 @@ export interface ApalacheLookupEntry {
 }
 
 /**
- * Minimal stage view consumed by Apalache v0.62.4's `QuintOutput` decoder
- * (`QuintIR.scala:105-113`), which reads only `stage`, `modules`, `types`, and `table`.
+ * Minimal stage view consumed by Apalache's `QuintOutput` decoder (see `APALACHE_PROJECTION_CHECKED_VERSION`),
+ * which reads only `stage`, `modules`, `types`, and `table`.
  */
 export interface ApalacheOutputStage {
   stage: stage
@@ -89,7 +101,8 @@ export function collectModuleIrIds(modules: readonly QuintModule[]): Set<bigint>
 }
 
 /**
- * Build a post-preparation transport view containing only the metadata Apalache v0.62.4 reads:
+ * Build a post-preparation transport view containing only the metadata Apalache reads
+ * (see `APALACHE_PROJECTION_CHECKED_VERSION`):
  * - `table`: entries keyed by module IR IDs `S`, projected to `{ kind, id, name }`;
  * - `types`: complete existing `TypeScheme`s keyed by `S` union every retained table target's `.id`;
  * - omits `effects` and other stage fields unread by `QuintOutput`.

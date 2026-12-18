@@ -9,6 +9,7 @@ import { just } from '@sweet-monads/maybe'
 import { CLIProcedure, CompiledStage, ProcedureStage, outputCompilationTarget, outputResult } from '../src/cliCommands'
 import { outputJson } from '../src/cliReporting'
 import {
+  APALACHE_PROJECTION_CHECKED_VERSION,
   apalacheSpecJson,
   collectModuleIrIds,
   compileToTlaplus,
@@ -72,6 +73,11 @@ function renderFailure(result: CLIProcedure<ProcedureStage>) {
 }
 
 describe('Apalache post-preparation metadata projection', () => {
+  it('was checked against the default Apalache version', () => {
+    // When this fails, read APALACHE_PROJECTION_CHECKED_VERSION in src/compileToTlaplus.ts.
+    assert.equal(apalache.DEFAULT_APALACHE_VERSION_TAG, APALACHE_PROJECTION_CHECKED_VERSION)
+  })
+
   it('collects lambda parameter IDs, retains absent app target types, ignores bigint literals, and keeps compiler stage intact', () => {
     // 9001n is a lookup target ID intentionally absent from the emitted module syntax;
     // 9002n lives only inside that definition's body and must not be pulled into the projection;
