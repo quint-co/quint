@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `quint verify --backend veil` reads the environment variable `QUINT_VEIL_CHECKERS`, the number of compiled model checkers that a check keeps in the Veil workspace when it compiles one, 4 when it is unset or empty. The workspace is shared, so a check with a smaller number deletes checkers that another check kept. A value that is not a positive integer fails the check before Veil is set up
+- `quint verify --backend veil` writes `exploredTransitions` and `diameter` beside `exploredStates` in the JSON of `--out`, when its search of the invariants finds no violation, and prints them in the line `[Veil] Explored ...`. The diameter is the number of steps of the longest of the shortest executions that reach each state, one less than the depth that TLC reports when it runs with one worker
 
 ### Changed
 ### Deprecated

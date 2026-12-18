@@ -25,8 +25,39 @@ import { symbolicSource } from '../src/veil'
 const fixtures = join(__dirname, '..', 'testFixture', 'veil')
 
 describe("reading the Veil model checker's output", () => {
-  it('reports no violation, with the number of states it explored', () => {
-    assert.deepEqual(readOutcome(fixture('two_phase_commit_ok.out'), []), { kind: 'ok', exploredStates: 288 })
+  it('reports no violation, with the states, transitions and diameter it explored', () => {
+    assert.deepEqual(readOutcome(fixture('two_phase_commit_ok.out'), []), {
+      kind: 'ok',
+      exploredStates: 288,
+      graph: { exploredTransitions: 1037, diameter: 10 },
+    })
+  })
+
+  it('counts 48 transitions and a diameter of 3 on the airlock', () => {
+    // TLC with one worker on the same spec: 49 states generated from 1 initial state, 8 distinct, and a depth of 4.
+    assert.deepEqual(readOutcome(fixture('airlock_design_ok.out'), []), {
+      kind: 'ok',
+      exploredStates: 8,
+      graph: { exploredTransitions: 48, diameter: 3 },
+    })
+  })
+
+  it('reads the transitions and the diameter from the last progress report, which may follow the result', () => {
+    // The result comes on stdout and the progress on stderr, which may reach quint in either order.
+    const output = fixture('airlock_design_ok.out')
+    const result = output.indexOf('{"termination_reason"')
+    assert.isAbove(result, 0, 'the fixture has progress reports before its result')
+    const reordered = `${output.slice(result)}\n${output.slice(0, result)}`
+
+    assert.deepEqual(readOutcome(reordered, []), {
+      kind: 'ok',
+      exploredStates: 8,
+      graph: { exploredTransitions: 48, diameter: 3 },
+    })
+  })
+
+  it('reports no transitions or diameter for a check of temporal properties, which reports other progress', () => {
+    assert.deepEqual(readOutcome(fixture('temporal_ok.out'), []), { kind: 'ok', exploredStates: 1 })
   })
 
   it('reports the invariant a counterexample violates by its Quint name, with every state and the variables', () => {
@@ -107,7 +138,7 @@ describe("reading the Veil model checker's output", () => {
     const output = fixture('two_phase_commit_ok.out')
     const trimmed = output.slice(output.indexOf('\n', output.length / 2) + 1)
 
-    assert.deepEqual(readOutcome(trimmed, []), { kind: 'ok', exploredStates: 288 })
+    assert.deepEqual(readOutcome(trimmed, []), readOutcome(output, []))
   })
 
   it('splits any sequence of JSON documents back into the documents', () => {
