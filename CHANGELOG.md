@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `quint verify --backend veil` writes `exploredTransitions` and `diameter` beside `exploredStates` in the JSON of `--out`, when its search of the invariants finds no violation, and prints them in the line `[Veil] Explored ...`. The diameter is the number of steps of the longest of the shortest executions that reach each state, one less than the depth that TLC reports when it runs with one worker
 
 ### Changed
+
+- Quint requires Node.js 22 or later.
+
 ### Deprecated
 ### Removed
 ### Fixed
@@ -27,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `quint verify --backend veil` no longer fails with a Lean type mismatch when a spec names a definition, parameter or value `x_conc` next to a state variable `x`, and `--proofs` accepts a temporal property named `e` or `i`
 
 ### Security
+
+- Upgrade `tar` to 8 to address archive extraction vulnerabilities (#2110).
 
 ## v0.35.0 -- 2026-11-27
 

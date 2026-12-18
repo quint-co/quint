@@ -92,7 +92,7 @@ export async function downloadAndUnpack(
 
     try {
       fs.mkdirSync(unpackDir)
-      await pipeline(fs.createReadStream(archive), tar.extract({ cwd: unpackDir, strict: true }))
+      await tar.extract({ file: archive, cwd: unpackDir, strict: true })
     } catch (error) {
       return left(`Error unpacking ${url}: ${error}`)
     }

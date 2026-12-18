@@ -141,8 +141,8 @@ to update dependencies one by one though.
 ### Typescript projects, without nix
 
 If you want to contribute to the Quint CLI or the language server (via the
-VSCode extension or not), you'll need to install TypeScript and npm. This is
-usually done via your local package manager.
+VSCode extension or not), you'll need Node.js 22 or later with npm. Install
+TypeScript and Node.js via your local package manager.
 
 There are also some specific dependencies that you'll only need if you need to so some specific things:
 
