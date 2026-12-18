@@ -40,6 +40,7 @@ import {
   checkInduction,
   checkProofs,
   checkSymbolic,
+  checkersKept,
   ensureVeil,
   check as runVeil,
   synthesize,
@@ -144,24 +145,33 @@ export async function verifyWithVeilBackend(
   if (refused !== undefined) {
     return refuse(refused, verifying)
   }
-  const workspace = await ensureVeil(verbosityLevel)
-  if (workspace.isLeft()) {
-    return refuse(workspace.value, verifying)
+  const withVeil = async (
+    verify: (workspace: VeilWorkspace) => Promise<CLIProcedure<TracingStage>>
+  ): Promise<CLIProcedure<TracingStage>> => {
+    const workspace = await ensureVeil(verbosityLevel)
+    return workspace.isLeft() ? refuse(workspace.value, verifying) : verify(workspace.value)
   }
   if (args.inductiveInvariant) {
-    return verifyInductiveInvariant(prev, verifying, verbosityLevel, workspace.value)
+    return withVeil(workspace => verifyInductiveInvariant(prev, verifying, verbosityLevel, workspace))
   }
   if (args.synthesizeInvariant !== undefined) {
-    return verifySynthesis(prev, verifying, verbosityLevel, workspace.value)
+    return withVeil(workspace => verifySynthesis(prev, verifying, verbosityLevel, workspace))
   }
   if (args.symbolic) {
-    return verifySymbolic(prev, verifying, verbosityLevel, workspace.value)
+    return withVeil(workspace => verifySymbolic(prev, verifying, verbosityLevel, workspace))
   }
   if (checksProofs(args)) {
-    return verifyProofs(prev, verifying, verbosityLevel, workspace.value)
+    return withVeil(workspace => verifyProofs(prev, verifying, verbosityLevel, workspace))
   }
-  return verifyWithModelChecker(prev, verifying, verbosityLevel, (spec, what) =>
-    runVeil(workspace.value, spec, prev.mainModule.name, what, stateConstraints, verbosityLevel)
+  // Read before Veil is set up, which takes minutes the first time, so that a value it cannot use fails at once.
+  const kept = checkersKept(process.env.QUINT_VEIL_CHECKERS)
+  if (kept.isLeft()) {
+    return refuse(kept.value, verifying, { status: 'failure' })
+  }
+  return withVeil(workspace =>
+    verifyWithModelChecker(prev, verifying, verbosityLevel, (spec, what) =>
+      runVeil(workspace, spec, prev.mainModule.name, what, stateConstraints, kept.value, verbosityLevel)
+    )
   )
 }
 

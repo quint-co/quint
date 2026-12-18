@@ -78,6 +78,24 @@ check
 [ok] No violation found (duration).
 ```
 
+### Refuses a number of kept checkers that is not a positive integer
+
+`QUINT_VEIL_CHECKERS` sets how many compiled checkers a check keeps when it
+compiles one. A value that is not a positive integer fails the check before
+Veil is set up, and the error is all that the check prints.
+
+<!-- !test in refuses an invalid number of kept checkers -->
+```
+QUINT_VEIL_CHECKERS=0 quint verify --backend veil ./testFixture/veil/counter.qnt \
+  --state-constraints belowFive 2>&1
+```
+
+<!-- !test exit 1 -->
+<!-- !test out refuses an invalid number of kept checkers -->
+```
+error: QUINT_VEIL_CHECKERS must be a positive integer, found: 0
+```
+
 ### Explores only the states where the state constraints hold
 
 The counter of [counter.qnt](../testFixture/veil/counter.qnt) grows without
@@ -137,7 +155,9 @@ quint verify --backend veil ./testFixture/apalache/deadlock.qnt
 ### Writes a Lean-escaped invariant name with its original Quint spelling
 
 `safety` is a keyword in Lean's Veil syntax, so the generated Lean declaration is
-named `safety_`. Its user-facing invariant label remains `safety`.
+named `safety_`. Its user-facing invariant label remains `safety`. The helper `same`
+also exercises escaping Veil's internal `st` and `th` binders without colliding with
+`st_` or `th_`.
 
 <!-- !test in round trips an escaped invariant name -->
 ```
@@ -146,9 +166,11 @@ trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/escaped-name.qnt" <<'EOF'
 module escapedName {
   var n: int
+  def same(st: int, st_: int, th: int, th_: int): bool =
+    n == 1 and (st == st_ or th == th_)
   action init = n' = 1
   action step = n' = n
-  invariant safety = n == 0
+  invariant safety = same(0, 1, 0, 1)
 }
 EOF
 quint verify --backend veil --out "$tmp/out.json" "$tmp/escaped-name.qnt" >/dev/null 2>&1

@@ -19,6 +19,7 @@ import path from 'path'
 import os from 'os'
 import { apalacheDistDir } from './config'
 import { ErrorMessage } from './ErrorMessage'
+import { tlaplusName } from './tlaplusNames'
 
 // Default JVM configuration for TLC
 const JVM_MAX_HEAP = '-Xmx8G'
@@ -74,16 +75,11 @@ export type TlcError = {
 
 export type TlcResult<T> = Either<TlcError, T>
 
-// Apalache's TLA+ output spells a Quint name `q::inv` as `q_inv`
-function tlaName(quintName: string): string {
-  return quintName.replace('::', '_')
-}
-
 export function generateCfg(config: TlcConfig): string {
   let cfg = `INIT q_init\nNEXT q_step\n`
 
   for (const invariant of config.invariants) {
-    cfg += `INVARIANT ${tlaName(invariant)}\n`
+    cfg += `INVARIANT ${tlaplusName(invariant)}\n`
   }
   if (config.hasTemporal) {
     cfg += `PROPERTY q_temporalProps\n`
@@ -109,7 +105,7 @@ function tlcErr(explanation: string, isViolation: boolean, violatedInvariant?: s
  */
 export function findViolatedInvariant(tlcOutput: string, invariants: string[]): string | undefined {
   const match = tlcOutput.match(/Invariant (\S+) is violated/)
-  return match ? invariants.find(inv => tlaName(inv) === match[1]) : undefined
+  return match ? invariants.find(inv => tlaplusName(inv) === match[1]) : undefined
 }
 
 export async function verify(
