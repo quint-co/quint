@@ -5,18 +5,29 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { left, right } from '@sweet-monads/either'
-import { CompiledStage, TracingStage, compile, parse, stage, typecheck, verifySpec } from '../src/cliCommands'
+import {
+  CLIProcedure,
+  CompiledStage,
+  TracingStage,
+  compile,
+  parse,
+  stage,
+  typecheck,
+  verifySpec,
+} from '../src/cliCommands'
 import { observationInvariantName } from '../src/cliHelpers'
 import { outputJson } from '../src/cliReporting'
-import { VeilOutcome } from '../src/veilItf'
+import { VeilActions, VeilOutcome, readActions, readOutcome, readVariables } from '../src/veilItf'
 import { searchObservationsOnceVerified } from '../src/verify'
 import {
   inductionChecksOf,
   inductionResult,
+  observedResult,
   printAddedKeys,
   symbolicSummary,
   veilInvariants,
   veilObservationRound,
+  verifyWithModelChecker,
   verifyWithVeilBackend,
   violatedBy,
   withFindings,
@@ -68,6 +79,49 @@ describe('a Veil run searching for observations', () => {
   })
 })
 
+describe('a Veil check that an --observation stopped', () => {
+  /** The counterexample recorded for `mbt.qnt`, which reaches `n == 3`, with the actions `actions` of its steps. */
+  function reached(actions: VeilActions): VeilOutcome {
+    const variables = readVariables(readFileSync(join(fixtures, 'mbt.vars.json'), 'utf8'))
+    const outcome = readOutcome(readFileSync(join(fixtures, 'mbt.out'), 'utf8'), variables.unwrap())
+    return outcome.kind === 'violation' ? { ...outcome, actions } : outcome
+  }
+
+  async function observed(outcome: VeilOutcome): Promise<CLIProcedure<TracingStage>> {
+    const compiled = await compileFile('mbt.qnt', { backend: 'veil', mbt: true, observation: ['n == 3'] })
+    if (outcome.kind !== 'violation') {
+      assert.fail(`mbt.out is no counterexample: ${outcome.kind}`)
+    }
+    return observedResult(compiled, outcome, ['n == 3'], Date.now(), 0, { ...compiled, stage: 'verifying' as stage })
+  }
+
+  it('is observed, with the execution that reaches the observation as its trace', async () => {
+    const actions = readActions(readFileSync(join(fixtures, 'mbt.actions.json'), 'utf8')).unwrap()
+
+    const result = await observed(reached(actions))
+
+    assert.isTrue(result.isRight(), result.isLeft() ? result.value.msg : '')
+    assert.deepInclude(JSON.parse(outputJson(result.unwrap())), { status: 'observed', reached: ['n == 3'] })
+    assert.lengthOf(result.unwrap().trace ?? [], 2)
+  })
+
+  it('fails with the reason when that execution cannot be read', async () => {
+    const step = { action: 'initOne', picks: [] }
+
+    const result = await observed(reached({ nondets: ['k'], init: [step, step], labels: new Map() }))
+
+    if (result.isRight()) {
+      assert.fail('the check should have failed')
+    }
+    assert.equal(
+      result.value.msg,
+      'found an execution that reaches n == 3, which could not be read: ' +
+        'state 1: no action of the spec is known by the label add'
+    )
+    assert.equal(result.value.stage.status, 'failure')
+  })
+})
+
 describe('the invariants Veil states', () => {
   it('are those the spec names, one by one, so that a counterexample names the one it violates', () => {
     assert.deepEqual(veilInvariants(['MemInv', 'trees::NonMemInv']), ['MemInv', 'trees::NonMemInv'])
@@ -100,9 +154,10 @@ describe('the arguments that the Veil backend refuses before Veil is set up', ()
     }
   })
 
-  /** The message that the Veil backend fails with on the counter, given `args`. */
-  async function refusal(args: object): Promise<string> {
-    const compiled = await compileCounter({ backend: 'veil', ...args })
+  /** The message that the Veil backend fails with on the counter, or on the fixture `file`, given `args`. */
+  async function refusal(args: object, file?: string): Promise<string> {
+    const veilArgs = { backend: 'veil', ...args }
+    const compiled = await (file === undefined ? compileCounter(veilArgs) : compileFile(file, veilArgs))
     const result = await verifyWithVeilBackend(compiled, { ...compiled, stage: 'verifying' as stage }, 0)
 
     assert.deepEqual(readdirSync(home), [], 'nothing is installed')
@@ -191,11 +246,48 @@ describe('the arguments that the Veil backend refuses before Veil is set up', ()
     }
   })
 
+  it('refuses --mbt in every mode that writes no counterexample of the model checker', async () => {
+    for (const [mode, flag] of [
+      [{ inductiveInvariant: 'xNonNegative' }, '--inductive-invariant'],
+      [{ proofs: 'counter_proofs.lean' }, '--proofs'],
+      [{ synthesizeInvariant: 'xNonNegative' }, '--synthesize-invariant'],
+      [{ symbolic: true }, '--symbolic'],
+    ] as const) {
+      assert.equal(await refusal({ ...mode, mbt: true }), `--mbt cannot be combined with ${flag}`)
+    }
+  })
+
+  it('refuses --mbt for a nondet of a polymorphic type, whose picks it cannot read', async () => {
+    assert.equal(
+      await refusal({ mbt: true }, 'mbt_poly.qnt'),
+      '--mbt cannot write the picks of nondet w in action touch: Quint infers a polymorphic type for w, and the ' +
+        'Veil backend reads each pick at the type of its nondet'
+    )
+  })
+
   it('refuses to synthesize an invariant given as an expression, which #updr names', async () => {
     assert.equal(
       await refusal({ synthesizeInvariant: 'x >= 0' }),
       '--synthesize-invariant takes the name of a definition, not x >= 0'
     )
+  })
+
+  it('refuses a number of kept checkers that is not a positive integer, which only the model checker reads', async () => {
+    const saved = { checkers: process.env.QUINT_VEIL_CHECKERS, platform: process.platform }
+    // Veil is not set up on Windows, so a check that read the number only after the setup would fail for that.
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    process.env.QUINT_VEIL_CHECKERS = 'all'
+    try {
+      assert.equal(await refusal({}), 'QUINT_VEIL_CHECKERS must be a positive integer, found: all')
+      assert.include(await refusal({ symbolic: true }), 'does not run on Windows')
+    } finally {
+      Object.defineProperty(process, 'platform', { value: saved.platform })
+      if (saved.checkers === undefined) {
+        delete process.env.QUINT_VEIL_CHECKERS
+      } else {
+        process.env.QUINT_VEIL_CHECKERS = saved.checkers
+      }
+    }
   })
 
   it('refuses a symbolic check of no invariant', async () => {
@@ -212,6 +304,7 @@ describe('the arguments that the Veil backend refuses before Veil is set up', ()
       [{ proofs: 'missing.lean' }, '--proofs applies only to --backend veil'],
       [{ trustSmt: true }, '--trust-smt applies only to a Veil proof check'],
       [{ stateConstraints: ['xNonNegative'] }, '--state-constraints applies only to --backend veil'],
+      [{ mbt: true }, '--mbt applies only to --backend veil'],
     ] as const) {
       const compiled = await compileCounter({ backend: 'tlc', ...args })
       const result = await verifySpec(compiled)
@@ -401,11 +494,12 @@ describe('the findings of a Veil check in --out', () => {
   const stage: TracingStage = { stage: 'running', args: {}, path: 'mocked.qnt', sourceCode: new Map() }
 
   it('are written beside the status of a check that passed', () => {
-    const result = withFindings(right({ ...stage, status: 'ok' }), { exploredStates: 288, elapsedMs: 12 })
+    const explored = { exploredStates: 288, exploredTransitions: 1037, diameter: 10 }
+    const result = withFindings(right({ ...stage, status: 'ok' }), { ...explored, elapsedMs: 12 })
 
     const written = JSON.parse(outputJson(result.unwrap()))
 
-    assert.include(written, { status: 'ok', exploredStates: 288, elapsedMs: 12 })
+    assert.include(written, { status: 'ok', ...explored, elapsedMs: 12 })
   })
 
   it('are written, with the reason, beside the status of a check that failed', () => {
@@ -419,6 +513,44 @@ describe('the findings of a Veil check in --out', () => {
     const written = JSON.parse(outputJson({ ...failed.value.stage, message: failed.value.msg }))
 
     assert.deepInclude(written, { violated: ['agreement'], message: 'found a counterexample' })
+  })
+
+  // Veil's model checker as it ran on the airlock, without Veil.
+  const airlockChecker = async () => readOutcome(readFileSync(join(fixtures, 'airlock_design_ok.out'), 'utf8'), [])
+  const explored = { exploredStates: 8, exploredTransitions: 48, diameter: 3 }
+
+  it('are the states, transitions and diameter that the search explored, which the console reports too', async () => {
+    const airlock = await compileFile('airlock.qnt', { main: 'airlockDesign', backend: 'veil' })
+    const logged: string[] = []
+    const [log, level] = [console.log, chalk.level]
+    console.log = (...line: unknown[]) => logged.push(line.join(' '))
+    chalk.level = 0
+
+    const result = await verifyWithModelChecker(
+      airlock,
+      { ...airlock, stage: 'verifying' as stage },
+      2,
+      airlockChecker
+    ).finally(() => {
+      console.log = log
+      chalk.level = level
+    })
+
+    assert.deepInclude(JSON.parse(outputJson(result.unwrap())), { status: 'ok', ...explored })
+    assert.include(logged, '[Veil] Explored 8 states and 48 transitions, with a diameter of 3.')
+  })
+
+  it('are those of the search that found no state of an --observation', async () => {
+    // The interlock keeps the two doors from being open together.
+    const observation = ['inner == Open and outer == Open']
+    const airlock = await compileFile('airlock.qnt', { main: 'airlockDesign', backend: 'veil', observation })
+
+    const result = await verifyWithModelChecker(airlock, { ...airlock, stage: 'verifying' as stage }, 0, airlockChecker)
+    if (result.isRight()) {
+      assert.fail('the observation should not have been reached')
+    }
+
+    assert.deepInclude(JSON.parse(outputJson(result.value.stage)), { status: 'not observed', ...explored })
   })
 })
 

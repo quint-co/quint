@@ -70,6 +70,8 @@ private structure RState where
   params : Std.HashMap Nat (Array Param) := {}
   /-- Whether every name is given, so that a reference only reads its name. -/
   named : Bool := false
+  /-- The name each renamed local is declared with, by the id of its definition. -/
+  renamedLocals : Std.HashMap Nat String := {}
 
 private abbrev R := StateT RState (Except String)
 
@@ -175,6 +177,7 @@ private structure Scope where
 private def bindLocal (scope : Scope) (defId binderId : Nat) (name : String) : R (String × Scope) := do
   let taken := scope.inScope.contains name || (← get).owners.contains name
   let n := if taken then s!"{name}_{binderId}" else name
+  if taken then modify fun st => { st with renamedLocals := st.renamedLocals.insert defId name }
   pure (n, { locals := scope.locals.insert defId n, inScope := scope.inScope.insert name })
 
 /-- Where an expression is read: the instances around it, outermost first, from the main module or, inside
@@ -398,7 +401,7 @@ def Output.resolve (o : Output) (library : Bool := false) : Except String Output
     let reached ← (st.reached.qsort fun a b => a.1.lt b.1).toList.mapM fun (key, d) =>
       resolveDecl s key ((st.names.get? key).getD d.name) d
     pure (own, reached)
-  let ((own, reached), _) ← resolveAll.run { st with named := true }
+  let ((own, reached), resolved) ← resolveAll.run { st with named := true }
   -- The table holds the typedef of every type a name refers to, wherever it is declared.
   let typedefs := (own ++ reached ++ o.table.toList.filterMap (·.2.decl)).filter (· matches .typedef ..)
   let aliases : Std.HashMap String (List String × Ty) := Std.HashMap.ofList (typedefs.filterMap fun d =>
@@ -428,6 +431,10 @@ def Output.resolve (o : Output) (library : Bool := false) : Except String Output
     match st.names.get? key, st.modules.get? key with
     | some name, some m => if s.shared.contains key.id then acc.insert name (m, d.name) else acc
     | _, _ => acc
-  pure { o with modules := [{ main with declarations }], types, itfNames, origins }
+  let declaredNames := st.reached.foldl (init := resolved.renamedLocals) fun acc (key, d) =>
+    match st.names.get? key with
+    | some name => if name == d.name then acc else acc.insert d.id d.name
+    | none => acc
+  pure { o with modules := [{ main with declarations }], types, itfNames, origins, declaredNames }
 
 end Quint.IR

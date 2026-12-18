@@ -17,8 +17,9 @@ import chalk from 'chalk'
 import { QuintEx, QuintModule } from './ir/quintIr'
 import { ApalacheResult, ServerEndpoint, connect, createConfig, fetchApalache } from './apalache'
 import { TlcResult, loadTlcConfig, verify as runTlc } from './tlc'
-import { compileToTlaplus } from './compileToTlaplus'
+import { apalacheSpecJson, compileToTlaplus } from './compileToTlaplus'
 import { convertInit } from './ir/initToPredicate'
+import { findTlaplusNameCollisions } from './tlaplusNames'
 import { CLIProcedure, CompiledStage, TracingStage } from './cliCommands'
 import {
   cliErr,
@@ -32,7 +33,7 @@ import {
 } from './cliReporting'
 import {
   PLACEHOLDERS,
-  apalacheInputJson,
+  apalacheInputStage,
   declaredProperties,
   guessMainModule,
   loadApalacheConfig,
@@ -69,19 +70,32 @@ export async function verifyWithTlcBackend(
     })
   }
 
-  const parsedSpec = apalacheInputJson(prev, mainModule.value)
-  if (parsedSpec.isLeft()) {
-    return left(parsedSpec.value)
+  const verifyingFlat = apalacheInputStage(prev, mainModule.value)
+  if (verifyingFlat.isLeft()) {
+    return left(verifyingFlat.value)
+  }
+
+  const collisions = findTlaplusNameCollisions(verifyingFlat.value.modules[0])
+  if (collisions.length > 0) {
+    return cliErr('Names collide in TLA+', {
+      ...verifying,
+      errors: collisions.map(mkErrorMessage(prev.sourceMap)),
+    })
   }
 
   if (verbosity.hasProgress(verbosityLevel)) {
     console.log(chalk.green('[TLC]') + ' Compiling to TLA+ (via Apalache)...')
   }
 
-  const tlaResult = await compileToTlaplus(args.serverEndpoint, args.apalacheVersion, parsedSpec.value, verbosityLevel)
+  const tlaResult = await compileToTlaplus(
+    args.serverEndpoint,
+    args.apalacheVersion,
+    verifyingFlat.value,
+    verbosityLevel
+  )
 
   if (tlaResult.isLeft()) {
-    return cliErr('error', { ...verifying, errors: tlaResult.value.errors })
+    return cliErr(tlaResult.value.explanation, { ...verifying, errors: tlaResult.value.errors })
   }
 
   const tlcRuntimeConfig = loadTlcConfig(args.tlcConfig)
@@ -257,9 +271,13 @@ export async function verifyWithApalacheBackend(
   }
   const loadedConfig = loadedConfigResult.value
 
-  const parsedSpecResult = apalacheInputJson(prev, prev.mainModule)
+  const verifyingFlat = apalacheInputStage(prev, prev.mainModule)
+  if (verifyingFlat.isLeft()) {
+    return left(verifyingFlat.value)
+  }
+  const parsedSpecResult = apalacheSpecJson(verifyingFlat.value)
   if (parsedSpecResult.isLeft()) {
-    return left(parsedSpecResult.value)
+    return cliErr(parsedSpecResult.value.explanation, { ...verifying, errors: parsedSpecResult.value.errors })
   }
   const parsedSpec = parsedSpecResult.value
 

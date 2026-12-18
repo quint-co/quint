@@ -13,7 +13,7 @@ import { readFileSync } from 'fs'
 import { DefinitionsByName } from './names/base'
 import { ApalacheConfig } from './apalache'
 import { defineBuiltinsForApalache } from './apalacheBuiltins'
-import { cliErr, outputJson } from './cliReporting'
+import { cliErr } from './cliReporting'
 
 export function mkErrorMessage(sourceMap: SourceMap): (_: QuintError) => ErrorMessage {
   return error => {
@@ -274,14 +274,15 @@ export function loadApalacheConfig(
 }
 
 /**
- * The JSON that Apalache reads for `module`, with Quint definitions of the built-ins that Apalache does not implement.
+ * The stage that Apalache reads for `module`, with Quint definitions of the built-ins that Apalache does not implement.
  *
  * @param stage the compiled spec that `module` comes from
  * @param module the flattened main module to send to Apalache
  *
- * @returns the JSON, or an error if a name in the spec clashes with the added definitions.
+ * @returns the stage, whose only module is `module` with the definitions it needs, or an error if a name in the
+ *          spec clashes with the added definitions.
  */
-export function apalacheInputJson(stage: CompiledStage, module: QuintModule): Either<ErrResult, string> {
+export function apalacheInputStage(stage: CompiledStage, module: QuintModule): Either<ErrResult, CompiledStage> {
   const spec = defineBuiltinsForApalache(module, stage.table, stage, stage.idGen)
   if (spec.isLeft()) {
     return cliErr('Failed to define built-ins for Apalache', {
@@ -290,7 +291,7 @@ export function apalacheInputJson(stage: CompiledStage, module: QuintModule): Ei
     })
   }
 
-  return right(outputJson({ ...stage, ...spec.value }))
+  return right({ ...stage, ...spec.value })
 }
 
 /** Suffix used when `--match` is omitted. Names ending with this are tests. */
