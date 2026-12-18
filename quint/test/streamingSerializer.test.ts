@@ -1,6 +1,17 @@
 import { assert } from 'chai'
 import { afterEach, describe, it } from 'mocha'
-import fs, { closeSync, mkdtempSync, openSync, readFileSync, rmSync } from 'fs'
+import fs, {
+  chmodSync,
+  closeSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { Writable } from 'stream'
@@ -10,7 +21,13 @@ import JSONbig from 'json-bigint'
 import BigNumber from 'bignumber.js'
 import { replacer } from '../src/jsonHelper'
 import { ProcedureStage } from '../src/cliCommands'
-import { jsonStringOfOutputStage, outputJson, writeJsonToFd, writeOutputToJson } from '../src/cliReporting'
+import {
+  jsonStringOfOutputStage,
+  outputJson,
+  writeFileAtomically,
+  writeJsonToFd,
+  writeOutputToJson,
+} from '../src/cliReporting'
 
 const directories: string[] = []
 const writeSync = fs.writeSync
@@ -129,5 +146,71 @@ describe('streaming serializer without compiler/model execution', () => {
     if (closed === undefined) throw new Error('output descriptor was not closed')
     const fd = closed
     assert.throws(() => fs.fstatSync(fd), /EBADF/)
+  })
+})
+
+describe('writing an output file atomically', () => {
+  const failingStage: ProcedureStage = {
+    args: {},
+    stage: 'compiling',
+    get modules(): never {
+      throw new Error('test serializer failure')
+    },
+  }
+
+  it('leaves an existing file unchanged and removes the temporary file when writing fails', () => {
+    const dir = directory()
+    const path = join(dir, 'out.json')
+    writeFileSync(path, 'previous')
+    assert.throws(() => writeOutputToJson(path, failingStage), /test serializer failure/)
+    assert.equal(readFileSync(path, 'utf8'), 'previous')
+    assert.deepEqual(readdirSync(dir), ['out.json'])
+  })
+
+  it('creates no file when writing a new file fails', () => {
+    const dir = directory()
+    assert.throws(() => writeOutputToJson(join(dir, 'out.json'), failingStage), /test serializer failure/)
+    assert.deepEqual(readdirSync(dir), [])
+  })
+
+  it('replaces an existing file and leaves no temporary file', () => {
+    const dir = directory()
+    const path = join(dir, 'out.json')
+    writeFileSync(path, 'previous, and longer than the new content')
+    writeOutputToJson(path, { args: {}, stage: 'compiling' })
+    assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')), { stage: 'compiling' })
+    assert.deepEqual(readdirSync(dir), ['out.json'])
+  })
+
+  it('keeps the mode of the file it replaces', function () {
+    if (process.platform === 'win32') this.skip()
+    const path = join(directory(), 'out.tla')
+    writeFileSync(path, 'previous')
+    chmodSync(path, 0o640)
+    writeFileAtomically(path, fd => writeFileSync(fd, 'next'))
+    assert.equal(readFileSync(path, 'utf8'), 'next')
+    assert.equal(statSync(path).mode & 0o777, 0o640)
+  })
+
+  it('writes the target of a symbolic link and keeps the link', function () {
+    if (process.platform === 'win32') this.skip()
+    const dir = directory()
+    const target = join(dir, 'target.json')
+    const link = join(dir, 'link.json')
+    writeFileSync(target, 'previous')
+    symlinkSync(target, link)
+    writeFileAtomically(link, fd => writeFileSync(fd, 'next'))
+    assert.isTrue(fs.lstatSync(link).isSymbolicLink())
+    assert.equal(readFileSync(target, 'utf8'), 'next')
+  })
+
+  it('refuses to replace a file that is not writable', function () {
+    // The superuser may write any file.
+    if (process.platform === 'win32' || process.getuid?.() === 0) this.skip()
+    const path = join(directory(), 'out.json')
+    writeFileSync(path, 'previous')
+    chmodSync(path, 0o444)
+    assert.throws(() => writeFileAtomically(path, fd => writeFileSync(fd, 'next')), /EACCES/)
+    assert.equal(readFileSync(path, 'utf8'), 'previous')
   })
 })

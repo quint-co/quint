@@ -18,8 +18,20 @@ import {
   TestedStage,
   TracingStage,
 } from './cliCommands'
-import { closeSync, openSync, writeSync } from 'fs'
-import { resolve } from 'path'
+import {
+  accessSync,
+  closeSync,
+  fchmodSync,
+  constants as fsConstants,
+  openSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeSync,
+} from 'fs'
+import { basename, dirname, join, resolve } from 'path'
+import { randomBytes } from 'crypto'
 import { DebugMessage, ItfState, ItfTrace, ofItfNormalized, toItf } from './itf'
 import { addItfHeader, expandNamedOutputTemplate, expandOutputTemplate, mkErrorMessage, toExpr } from './cliHelpers'
 import { Either, left, right } from '@sweet-monads/either'
@@ -362,9 +374,59 @@ export function outputJson(stage: ProcedureStage, destination?: number | Writabl
 }
 
 export function writeOutputToJson(filename: string, stage: ProcedureStage): void {
-  const fd = openSync(resolve(cwd(), filename), 'w')
+  writeFileAtomically(filename, fd => outputJson(stage, fd))
+}
+
+/**
+ * Write a file with `write`, so that an error while writing leaves the file as it was.
+ *
+ * A regular file, or a file that does not exist yet, is written to a temporary file next to it, which then replaces
+ * it. The replacement keeps the mode of the file it replaces, and a symbolic link to the file stays a link.
+ * Anything else, such as `/dev/stdout` or a named pipe, cannot be replaced, and is written in place.
+ */
+export function writeFileAtomically(filename: string, write: (fd: number) => void): void {
+  const requested = resolve(cwd(), filename)
+  let target = requested
+  let mode: number | undefined
+  let stats
   try {
-    outputJson(stage, fd)
+    stats = statSync(requested)
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e
+  }
+  if (stats && !stats.isFile()) {
+    writeInPlace(requested, write)
+    return
+  }
+  if (stats) {
+    target = realpathSync(requested)
+    // Replacing the file only needs a writable directory: refuse a file that could not be opened for writing.
+    accessSync(target, fsConstants.W_OK)
+    mode = stats.mode & 0o7777
+  }
+
+  const temporary = join(dirname(target), `.${basename(target)}.${randomBytes(6).toString('hex')}.tmp`)
+  let replaced = false
+  try {
+    // 'wx' refuses to follow a link that someone placed at the temporary name.
+    const fd = openSync(temporary, 'wx')
+    try {
+      if (mode !== undefined) fchmodSync(fd, mode)
+      write(fd)
+    } finally {
+      closeSync(fd)
+    }
+    renameSync(temporary, target)
+    replaced = true
+  } finally {
+    if (!replaced) rmSync(temporary, { force: true })
+  }
+}
+
+function writeInPlace(path: string, write: (fd: number) => void): void {
+  const fd = openSync(path, 'w')
+  try {
+    write(fd)
   } finally {
     closeSync(fd)
   }
@@ -471,12 +533,7 @@ function* serializeJson(json: unknown): Generator<string> {
  * @param json is an object tree to write
  */
 export function writeToJson(filename: string, json: unknown) {
-  const fd = openSync(resolve(cwd(), filename), 'w')
-  try {
-    writeJsonToFd(fd, json)
-  } finally {
-    closeSync(fd)
-  }
+  writeFileAtomically(filename, fd => writeJsonToFd(fd, json))
 }
 
 // Keep this list explicit: a ProcedureStage also carries compiler internals and CLI arguments.

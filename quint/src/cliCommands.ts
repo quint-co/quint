@@ -69,6 +69,7 @@ import {
   prepareOnTrace,
   printViolatedInvariants,
   printViolatedInvariantsByIndex,
+  writeFileAtomically,
   writeOutputToJson,
   writeToJson,
 } from './cliReporting'
@@ -933,7 +934,7 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
 
       return toTlaResult
         .mapRight(tla => {
-          if (targetFile) writeFileSync(targetFile, tla)
+          if (targetFile) writeFileAtomically(targetFile, fd => writeFileSync(fd, tla))
           else process.stdout.write(tla)
           return compiled
         })
