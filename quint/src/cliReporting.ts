@@ -6,6 +6,7 @@ import { QuintEx, QuintModule } from './ir/quintIr'
 import { ExecutionFrame, newTraceRecorder } from './runtime/trace'
 import { Outcome } from './simulation'
 import JSONbig from 'json-bigint'
+import BigNumber from 'bignumber.js'
 import { Evaluator } from './runtime/impl/evaluator'
 import { newRng } from './rng'
 import {
@@ -17,7 +18,7 @@ import {
   TestedStage,
   TracingStage,
 } from './cliCommands'
-import { writeFileSync } from 'fs'
+import { closeSync, openSync, writeSync } from 'fs'
 import { resolve } from 'path'
 import { DebugMessage, ItfState, ItfTrace, ofItfNormalized, toItf } from './itf'
 import { addItfHeader, expandNamedOutputTemplate, expandOutputTemplate, mkErrorMessage, toExpr } from './cliHelpers'
@@ -32,6 +33,9 @@ import { findViolatedInvariants } from './rust/invariantsReporter'
 import { TestResult } from './runtime/testing'
 import { createFinders, formatError } from './errorReporter'
 import { ErrorMessage } from './ErrorMessage'
+import { Readable, Writable } from 'stream'
+import { pipeline } from 'stream/promises'
+import { Buffer } from 'buffer'
 import { Doc, brackets, format, line, nest, space, text } from './prettierimp'
 
 export type TraceHook = (index: number, status: string, vars: string[], states: QuintEx[], name?: string) => void
@@ -339,17 +343,125 @@ async function printViolatedInvariantsWithRust(
   }
 }
 
-export function outputJson(stage: ProcedureStage): string {
-  return jsonStringOfOutputStage(pickOutputStage(stage))
+type JsonOutput<T> = T extends number ? void : T extends Writable ? Promise<void> : string
+
+/** Serialize a stage to a string, file descriptor, or stream, with the corresponding return type. */
+export function outputJson(stage: ProcedureStage): string
+// eslint-disable-next-line no-redeclare -- TypeScript overloads share one runtime implementation.
+export function outputJson<T extends number | Writable | undefined>(
+  stage: ProcedureStage,
+  destination: T
+): JsonOutput<T>
+// eslint-disable-next-line no-redeclare -- TypeScript overloads share one runtime implementation.
+export function outputJson(stage: ProcedureStage, destination?: number | Writable): string | void | Promise<void> {
+  const json = pickOutputStage(stage)
+  if (destination === undefined) return jsonStringOfOutputStage(json)
+  if (typeof destination === 'number') return writeJsonToFd(destination, json)
+  // A Writable supplies backpressure for pipes; writeSync on a nonblocking stdout can fail with EAGAIN.
+  return pipeline(Readable.from(bufferedJsonChunks(json), { objectMode: false }), destination, { end: false })
 }
 
 export function writeOutputToJson(filename: string, stage: ProcedureStage): void {
-  const path = resolve(cwd(), filename)
-  writeFileSync(path, outputJson(stage))
+  const fd = openSync(resolve(cwd(), filename), 'w')
+  try {
+    outputJson(stage, fd)
+  } finally {
+    closeSync(fd)
+  }
 }
 
-export function jsonStringOfOutputStage(json: any): string {
+export function jsonStringOfOutputStage(json: unknown): string {
+  // String transport is still required for servers that cannot read local files.
   return JSONbig.stringify(json, replacer)
+}
+
+/** Write the same compact JSON as JSONbig.stringify(json, replacer), with bounded output buffering. */
+export function writeJsonToFd(fd: number, json: unknown): void {
+  for (const buffer of bufferedJsonChunks(json)) {
+    let offset = 0
+    while (offset < buffer.length) {
+      offset += writeSync(fd, buffer, offset, buffer.length - offset)
+    }
+  }
+}
+
+function* bufferedJsonChunks(json: unknown): Generator<Buffer> {
+  let chunks: string[] = []
+  let length = 0
+  for (const chunk of serializeJson(json)) {
+    chunks.push(chunk)
+    length += chunk.length
+    if (length >= 65536) {
+      yield Buffer.from(chunks.join(''), 'utf8')
+      chunks = []
+      length = 0
+    }
+  }
+  if (length > 0) yield Buffer.from(chunks.join(''), 'utf8')
+}
+
+/**
+ * Follow json-bigint's toJSON/replacer order, number handling and key order.
+ * Delegate quoting to json-bigint too: its Unicode escapes differ from native JSON.stringify.
+ * Shared definitions must be visited at every reference, not deduplicated.
+ */
+function* serializeJson(json: unknown): Generator<string> {
+  function* quote(value: string): Generator<string> {
+    yield '"'
+    for (let start = 0; start < value.length; ) {
+      let end = Math.min(start + 16384, value.length)
+      // Do not split a UTF-16 surrogate pair across UTF-8 writes.
+      const last = value.charCodeAt(end - 1)
+      if (end < value.length && last >= 0xd800 && last <= 0xdbff) end--
+      yield JSONbig.stringify(value.slice(start, end)).slice(1, -1)
+      start = end
+    }
+    yield '"'
+  }
+  const prepare = (holder: object, key: string | number) => {
+    let value: unknown = Reflect.get(holder, String(key))
+    const bigNumber = value != null && (value instanceof BigNumber || BigNumber.isBigNumber(value))
+    if (value && typeof value === 'object' && 'toJSON' in value && typeof value.toJSON === 'function') {
+      value = value.toJSON(key)
+    }
+    return { value: replacer(String(key), value) as unknown, bigNumber }
+  }
+  const present = (value: unknown) => value !== undefined && typeof value !== 'function' && typeof value !== 'symbol'
+  function* visit(value: unknown, bigNumber: boolean): Generator<string> {
+    if (typeof value === 'string') {
+      if (bigNumber) yield value
+      else yield* quote(value)
+    } else if (value === null || typeof value !== 'object') {
+      yield JSONbig.stringify(value)
+    } else if (Object.prototype.toString.call(value) === '[object Array]') {
+      // json-bigint recognizes arrays by their object tag, rather than instanceof.
+      const array = value as unknown[]
+      yield '['
+      const length = array.length
+      for (let i = 0; i < length; i++) {
+        if (i > 0) yield ','
+        const entry = prepare(array, i)
+        if (present(entry.value)) yield* visit(entry.value, entry.bigNumber)
+        else yield 'null'
+      }
+      yield ']'
+    } else {
+      yield '{'
+      let first = true
+      for (const key of Object.keys(value)) {
+        const entry = prepare(value, key)
+        if (!present(entry.value)) continue
+        if (!first) yield ','
+        first = false
+        yield* quote(key)
+        yield ':'
+        yield* visit(entry.value, entry.bigNumber)
+      }
+      yield '}'
+    }
+  }
+  const root = prepare({ '': json }, '')
+  if (present(root.value)) yield* visit(root.value, root.bigNumber)
 }
 
 /**
@@ -358,9 +470,13 @@ export function jsonStringOfOutputStage(json: any): string {
  * @param filename name of the file to write to
  * @param json is an object tree to write
  */
-export function writeToJson(filename: string, json: any) {
-  const path = resolve(cwd(), filename)
-  writeFileSync(path, jsonStringOfOutputStage(json))
+export function writeToJson(filename: string, json: unknown) {
+  const fd = openSync(resolve(cwd(), filename), 'w')
+  try {
+    writeJsonToFd(fd, json)
+  } finally {
+    closeSync(fd)
+  }
 }
 
 // Keep this list explicit: a ProcedureStage also carries compiler internals and CLI arguments.

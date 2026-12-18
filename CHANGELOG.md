@@ -14,10 +14,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `quint verify --backend veil --mbt` writes `mbt::actionTaken` and `mbt::nondetPicks` in each state of a counterexample to an invariant, and of an execution that reaches an `--observation`, as `quint run --mbt` writes them. A lasso, the counterexample to a `--temporal` property that ends in a loop, gets neither. Other backends refuse `--mbt`, and so does the Veil backend for a `nondet` of a polymorphic type
 
 ### Changed
+
+- `quint compile --out <file>` writes to `<file>` the JSON that `quint compile` prints without `--out`, which has only the main module, and prints nothing. Before, it printed that JSON, and wrote to `<file>` every module before flattening, as `quint typecheck --out` does
+
 ### Deprecated
 ### Removed
 ### Fixed
 
+- `quint compile` and `quint verify` no longer crash with `RangeError: Invalid string length` on a large spec. They write JSON in pieces, and send Apalache only the parts of the spec that it reads. A spec that is still too large to be sent to Apalache is reported as an error (#2046)
+- `quint compile --target tlaplus --out <file>` writes the TLA+ to `<file>`, instead of printing it and writing the JSON of the spec to `<file>`, and leaves `<file>` unchanged when the translation fails (#2112)
+- `quint verify --backend tlc` reports why Apalache failed to translate the spec to TLA+, instead of `error`
+- Quint no longer prints `[DEBUG]` lines on stdout for some syntax errors
 - `quint verify --backend tlc` and `quint compile --target tlaplus` report an error when two names become the same TLA+ identifier, such as `a::x` and `a_x`, instead of checking or printing a different model (#2072)
 - Fixed `quint verify --backend veil` reporting `the Veil model checker reported no result` for a long counterexample. Quint keeps only the end of the checker's output, and cut it inside a counterexample longer than what it keeps, 8 Mi characters
 - `quint verify --backend veil` fails with `found an execution that reaches <observations>, which could not be read: <reason>` when it cannot read the execution that reaches an `--observation`, as it fails for a counterexample to an invariant. Before, it reported the observation as reached, printed no trace and wrote no `--out-itf` file
