@@ -27,6 +27,7 @@ import {
   symbolicSummary,
   veilInvariants,
   veilObservationRound,
+  verifyWithModelChecker,
   verifyWithVeilBackend,
   violatedBy,
   withFindings,
@@ -271,6 +272,24 @@ describe('the arguments that the Veil backend refuses before Veil is set up', ()
     )
   })
 
+  it('refuses a number of kept checkers that is not a positive integer, which only the model checker reads', async () => {
+    const saved = { checkers: process.env.QUINT_VEIL_CHECKERS, platform: process.platform }
+    // Veil is not set up on Windows, so a check that read the number only after the setup would fail for that.
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    process.env.QUINT_VEIL_CHECKERS = 'all'
+    try {
+      assert.equal(await refusal({}), 'QUINT_VEIL_CHECKERS must be a positive integer, found: all')
+      assert.include(await refusal({ symbolic: true }), 'does not run on Windows')
+    } finally {
+      Object.defineProperty(process, 'platform', { value: saved.platform })
+      if (saved.checkers === undefined) {
+        delete process.env.QUINT_VEIL_CHECKERS
+      } else {
+        process.env.QUINT_VEIL_CHECKERS = saved.checkers
+      }
+    }
+  })
+
   it('refuses a symbolic check of no invariant', async () => {
     assert.equal(
       await refusal({ symbolic: true, noInvariant: true }),
@@ -475,11 +494,12 @@ describe('the findings of a Veil check in --out', () => {
   const stage: TracingStage = { stage: 'running', args: {}, path: 'mocked.qnt', sourceCode: new Map() }
 
   it('are written beside the status of a check that passed', () => {
-    const result = withFindings(right({ ...stage, status: 'ok' }), { exploredStates: 288, elapsedMs: 12 })
+    const explored = { exploredStates: 288, exploredTransitions: 1037, diameter: 10 }
+    const result = withFindings(right({ ...stage, status: 'ok' }), { ...explored, elapsedMs: 12 })
 
     const written = JSON.parse(outputJson(result.unwrap()))
 
-    assert.include(written, { status: 'ok', exploredStates: 288, elapsedMs: 12 })
+    assert.include(written, { status: 'ok', ...explored, elapsedMs: 12 })
   })
 
   it('are written, with the reason, beside the status of a check that failed', () => {
@@ -493,6 +513,44 @@ describe('the findings of a Veil check in --out', () => {
     const written = JSON.parse(outputJson({ ...failed.value.stage, message: failed.value.msg }))
 
     assert.deepInclude(written, { violated: ['agreement'], message: 'found a counterexample' })
+  })
+
+  // Veil's model checker as it ran on the airlock, without Veil.
+  const airlockChecker = async () => readOutcome(readFileSync(join(fixtures, 'airlock_design_ok.out'), 'utf8'), [])
+  const explored = { exploredStates: 8, exploredTransitions: 48, diameter: 3 }
+
+  it('are the states, transitions and diameter that the search explored, which the console reports too', async () => {
+    const airlock = await compileFile('airlock.qnt', { main: 'airlockDesign', backend: 'veil' })
+    const logged: string[] = []
+    const [log, level] = [console.log, chalk.level]
+    console.log = (...line: unknown[]) => logged.push(line.join(' '))
+    chalk.level = 0
+
+    const result = await verifyWithModelChecker(
+      airlock,
+      { ...airlock, stage: 'verifying' as stage },
+      2,
+      airlockChecker
+    ).finally(() => {
+      console.log = log
+      chalk.level = level
+    })
+
+    assert.deepInclude(JSON.parse(outputJson(result.unwrap())), { status: 'ok', ...explored })
+    assert.include(logged, '[Veil] Explored 8 states and 48 transitions, with a diameter of 3.')
+  })
+
+  it('are those of the search that found no state of an --observation', async () => {
+    // The interlock keeps the two doors from being open together.
+    const observation = ['inner == Open and outer == Open']
+    const airlock = await compileFile('airlock.qnt', { main: 'airlockDesign', backend: 'veil', observation })
+
+    const result = await verifyWithModelChecker(airlock, { ...airlock, stage: 'verifying' as stage }, 0, airlockChecker)
+    if (result.isRight()) {
+      assert.fail('the observation should not have been reached')
+    }
+
+    assert.deepInclude(JSON.parse(outputJson(result.value.stage)), { status: 'not observed', ...explored })
   })
 })
 

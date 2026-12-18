@@ -29,8 +29,30 @@ quint verify --backend veil --main=two_phase_commit_3 --invariant=consistency \
 
 <!-- !test out explores every state -->
 ```
-[Veil] Explored 288 states.
+[Veil] Explored 288 states and 1037 transitions, with a diameter of 10.
 [ok] No violation found (duration).
+```
+
+### Writes the states, transitions and diameter of the search with `--out`
+
+The airlock of [airlock.qnt](../testFixture/veil/airlock.qnt) has 8 reachable
+states and 48 transitions between them. Its longest shortest execution takes 3
+steps, and TLC with one worker reports a depth of 4 for the same state graph.
+
+<!-- !test in writes the search stats -->
+```
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+quint verify --backend veil --main airlockDesign --out "$tmp/out.json" \
+  ./testFixture/veil/airlock.qnt > /dev/null 2>&1
+jq -c '[.status, .exploredStates, .exploredTransitions, .diameter]' "$tmp/out.json"
+quint verify --backend veil --main airlockDesign ./testFixture/veil/airlock.qnt 2>&1 | grep '^\[Veil\] Explored'
+```
+
+<!-- !test out writes the search stats -->
+```
+["ok",8,48,3]
+[Veil] Explored 8 states and 48 transitions, with a diameter of 3.
 ```
 
 ### A second check of the same spec runs the checker that the first one built
@@ -52,8 +74,26 @@ check
 
 <!-- !test out reuses the checker -->
 ```
-[Veil] Explored 288 states.
+[Veil] Explored 288 states and 1037 transitions, with a diameter of 10.
 [ok] No violation found (duration).
+```
+
+### Refuses a number of kept checkers that is not a positive integer
+
+`QUINT_VEIL_CHECKERS` sets how many compiled checkers a check keeps when it
+compiles one. A value that is not a positive integer fails the check before
+Veil is set up, and the error is all that the check prints.
+
+<!-- !test in refuses an invalid number of kept checkers -->
+```
+QUINT_VEIL_CHECKERS=0 quint verify --backend veil ./testFixture/veil/counter.qnt \
+  --state-constraints belowFive 2>&1
+```
+
+<!-- !test exit 1 -->
+<!-- !test out refuses an invalid number of kept checkers -->
+```
+error: QUINT_VEIL_CHECKERS must be a positive integer, found: 0
 ```
 
 ### Explores only the states where the state constraints hold
@@ -70,7 +110,7 @@ quint verify --backend veil ./testFixture/veil/counter.qnt \
 
 <!-- !test out explores the states of a state constraint -->
 ```
-[Veil] Explored 5 states.
+[Veil] Explored 5 states and 4 transitions, with a diameter of 4.
 [ok] No violation found (duration).
 ```
 
@@ -115,7 +155,9 @@ quint verify --backend veil ./testFixture/apalache/deadlock.qnt
 ### Writes a Lean-escaped invariant name with its original Quint spelling
 
 `safety` is a keyword in Lean's Veil syntax, so the generated Lean declaration is
-named `safety_`. Its user-facing invariant label remains `safety`.
+named `safety_`. Its user-facing invariant label remains `safety`. The helper `same`
+also exercises escaping Veil's internal `st` and `th` binders without colliding with
+`st_` or `th_`.
 
 <!-- !test in round trips an escaped invariant name -->
 ```
@@ -124,9 +166,11 @@ trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/escaped-name.qnt" <<'EOF'
 module escapedName {
   var n: int
+  def same(st: int, st_: int, th: int, th_: int): bool =
+    n == 1 and (st == st_ or th == th_)
   action init = n' = 1
   action step = n' = n
-  invariant safety = n == 0
+  invariant safety = same(0, 1, 0, 1)
 }
 EOF
 quint verify --backend veil --out "$tmp/out.json" "$tmp/escaped-name.qnt" >/dev/null 2>&1
@@ -343,6 +387,23 @@ quint verify --backend veil --observation negative ./testFixture/simulator/prope
 ```
 [not observed] No reachable state satisfies negative (duration).
 error: Observation not reached
+```
+
+The search that found no such state wrote its states, transitions and diameter
+with `--out`.
+
+<!-- !test in observation not reached writes the search stats -->
+```
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+quint verify --backend veil --observation negative --out "$tmp/out.json" \
+  ./testFixture/simulator/properties.qnt > /dev/null 2>&1
+jq -c '[.status, .exploredStates, .exploredTransitions, .diameter]' "$tmp/out.json"
+```
+
+<!-- !test out observation not reached writes the search stats -->
+```
+["not observed",5,5,4]
 ```
 
 ### Rejects observations with `--inductive-invariant` and `--proofs`

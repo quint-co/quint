@@ -14,11 +14,14 @@ import {
 import { tmpdir } from 'os'
 import { basename, delimiter, dirname, join } from 'path'
 import {
+  OUTPUT_KEPT,
+  OutputCollector,
   builtBinary,
   check,
   checkerArgs,
   checkerDir,
   checkerSource,
+  checkersKept,
   elanEnv,
   ensureVeil,
   findElan,
@@ -28,12 +31,14 @@ import {
   moduleSource,
   proofModulesName,
   pruneCheckers,
+  run,
   specModuleName,
   symbolicSource,
   synthesisSource,
   veilStatus,
   workspaceDir,
 } from '../src/veil'
+import { readOutcome } from '../src/veilItf'
 
 const fixtures = join(__dirname, '..', 'testFixture', 'veil')
 
@@ -324,12 +329,75 @@ describe('the checker that a check runs', () => {
     writeFileSync(join(dir, 'variables.json'), '[]')
     writeFileSync(join(dir, 'actions.json'), '{"nondets":[],"init":[],"labels":{"constructor":{}}}')
 
-    const plain = await check(ws, '{"modules":[]}', 'two_phase_commit_3', 'invariants', [], 0)
-    const mbt = await check(ws, '{"modules":[]}', 'two_phase_commit_3', 'invariants', [], 0, true)
+    const plain = await check(ws, '{"modules":[]}', 'two_phase_commit_3', 'invariants', [], 1, 0)
+    const mbt = await check(ws, '{"modules":[]}', 'two_phase_commit_3', 'invariants', [], 1, 0, true)
 
     assert.equal(plain.kind, 'ok')
     assert.equal(mbt.kind, 'error')
     assert.include(mbt.kind === 'error' ? mbt.message : '', 'unreadable actions')
+  })
+})
+
+describe('how many checkers a check keeps when it compiles one', () => {
+  it('is 4 when QUINT_VEIL_CHECKERS is unset or empty', () => {
+    assert.equal(checkersKept(undefined).value, 4)
+    assert.equal(checkersKept('').value, 4)
+  })
+
+  it('is the positive integer that QUINT_VEIL_CHECKERS gives', () => {
+    assert.equal(checkersKept('1').value, 1)
+    assert.equal(checkersKept('12').value, 12)
+  })
+
+  it('is refused, with the value, when QUINT_VEIL_CHECKERS is anything but a positive integer', () => {
+    for (const value of ['0', '-2', '2.5', '1e3', ' 3', 'four', '99999999999999999999']) {
+      const kept = checkersKept(value)
+      assert.isTrue(kept.isLeft(), value)
+      assert.equal(kept.value, `QUINT_VEIL_CHECKERS must be a positive integer, found: ${value}`)
+    }
+  })
+
+  it('is the number given to the check, which deletes the checkers beyond it once it compiles its own', async function () {
+    // The shell stub of `lake` below requires Linux or macOS.
+    if (process.platform !== 'linux' && process.platform !== 'darwin') {
+      this.skip()
+    }
+    const root = mkdtempSync(join(tmpdir(), 'quint-veil-kept-'))
+    const bin = join(root, 'bin')
+    const checkers = join(root, 'workspace', '.lake', 'quint_checkers')
+    mkdirSync(bin)
+    writeFileSync(join(root, 'checker'), `#!/bin/sh\necho '{"result":"no_violation_found","explored_states":1}'\n`, {
+      mode: 0o755,
+    })
+    // Builds that checker without Lean: it writes the state variables and the actions where the Lean file says, and
+    // reports the binary as Veil does.
+    const lake = String.raw`#!/bin/sh
+echo '[]' > "$(sed -n 's/.*(variables := "\([^"]*\)").*/\1/p' "$2")"
+echo '{}' > "$(sed -n 's/.*(actions := "\([^"]*\)").*/\1/p' "$2")"
+cp "$QUINT_TEST_CHECKER" built
+mkdir -p build
+echo "VEIL_BUILD_ONLY {\"binary\":\"$PWD/built\",\"build_folder\":\"$PWD/build\"}"
+`
+    writeFileSync(join(bin, 'lake'), lake, { mode: 0o755 })
+    for (let i = 0; i < 5; i++) {
+      mkdirSync(join(checkers, `old${i}`), { recursive: true })
+      utimesSync(join(checkers, `old${i}`), 1_000_000 + i, 1_000_000 + i)
+    }
+    const env = { PATH: [bin, '/usr/bin', '/bin'].join(delimiter), QUINT_TEST_CHECKER: join(root, 'checker') }
+    const workspace = { dir: join(root, 'workspace'), env, library: '58c29764b4549839' }
+    try {
+      const outcome = await check(workspace, '{"modules":[]}', 'm', 'invariants', [], 2, 0)
+
+      assert.deepEqual(outcome, { kind: 'ok', exploredStates: 1 })
+      const remaining = readdirSync(checkers)
+      assert.lengthOf(remaining, 2, 'the new checker and the one used last before it')
+      assert.deepEqual(
+        remaining.filter(name => name.startsWith('old')),
+        ['old4']
+      )
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })
 
@@ -364,6 +432,154 @@ describe('reading what Lean reports when it builds a checker', () => {
     assert.isTrue(built.isLeft())
     assert.include(built.value, "an init with 2 branches; Veil's after_init is one program is not supported")
   })
+})
+
+describe('the output collected from a checker', () => {
+  // A progress report, which the checker prints as a line of its own.
+  const progress = JSON.stringify({ status: 'Running...', details: { modelCheck: { metrics: { distinctStates: 7 } } } })
+  let root: string
+
+  before(() => {
+    root = mkdtempSync(join(tmpdir(), 'quint-veil-output-'))
+  })
+
+  after(() => {
+    rmSync(root, { recursive: true, force: true })
+  })
+
+  it('keeps a result longer than twice the output kept whole', async function () {
+    this.timeout(60_000)
+    const set = { elements: Array.from({ length: 20_000 }, (_, i) => i + 1), $veil: 'set' }
+    const state = (i: number) => ({
+      fields: {
+        fields: [
+          { value: set, name: 's' },
+          { value: i, name: 'x' },
+        ],
+      },
+    })
+    // Each state is longer than 300,000 characters.
+    const states = Array.from({ length: Math.ceil((2 * OUTPUT_KEPT) / 300_000) }, (_, i) => state(i))
+    const result = leanPretty({
+      violation: { violates: ['inv'], kind: 'safety_failure' },
+      trace: { states },
+      result: 'found_violation',
+    })
+    assert.isAbove(result.length, 2 * OUTPUT_KEPT, 'the result is trimmed as it arrives')
+
+    const output = await printed(`${progress}\n${progress}\n${result}\n`)
+
+    const outcome = readOutcome(output, [])
+    assert.equal(outcome.kind, 'violation', outcome.kind === 'error' ? outcome.message.slice(0, 200) : '')
+    assert.equal(outcome.kind === 'violation' ? outcome.states.length : 0, states.length)
+    assert.isTrue(output.endsWith(`${result}\n`), 'the result is kept whole')
+  })
+
+  it('keeps at most twice the output kept of progress, cut where a report starts', async function () {
+    this.timeout(60_000)
+    const reports = Array<string>(Math.ceil((3 * OUTPUT_KEPT) / progress.length)).fill(`${progress}\n`)
+    const result = leanPretty({ result: 'no_violation_found', explored_states: 288 })
+
+    const output = await printed(`${reports.join('')}${result}\n`)
+
+    assert.isAtMost(output.length, 2 * OUTPUT_KEPT)
+    assert.isTrue(output.startsWith(`${progress}\n`), 'the output starts with a whole report')
+    assert.deepEqual(readOutcome(output, []), { kind: 'ok', exploredStates: 288 })
+  })
+
+  describe('with small limits', () => {
+    // Kept: 100 characters, and a document up to 1,000 characters long.
+    const collector = () => new OutputCollector(100, 1_000)
+    const reports = `${progress}\n`.repeat(5)
+    // A result over many lines, each indented but the first, of about 14 characters a line.
+    const result = (lines: number) =>
+      leanPretty({ result: 'found_violation', trace: Array.from({ length: lines }, (_, i) => `s${i}`) }) + '\n'
+
+    /** Feed `text` to `c` as `stream` prints it, in chunks of `size`, and return the longest `c` kept on the way. */
+    function feed(c: OutputCollector, stream: 'stdout' | 'stderr', text: string, size = 7): number {
+      let longest = 0
+      for (let i = 0; i < text.length; i += size) {
+        c.collect(stream, text.slice(i, i + size))
+        longest = Math.max(longest, c.text.length)
+      }
+      return longest
+    }
+
+    it('keeps a result whole when more output follows it', () => {
+      const c = collector()
+      const long = result(30)
+      assert.isAbove(long.length, 200, 'the result is trimmed as it arrives')
+      feed(c, 'stdout', reports + long)
+      feed(c, 'stdout', '\n')
+      feed(c, 'stderr', 'warning: done\n')
+
+      assert.equal(c.text, `${long}\nwarning: done\n`)
+    })
+
+    it('keeps a result longer than what is kept but shorter than twice that, after progress', () => {
+      const c = collector()
+      const medium = result(10)
+      assert.isAbove(medium.length, 100)
+      assert.isBelow(medium.length, 200)
+      feed(c, 'stdout', reports + medium)
+
+      assert.equal(c.text, medium)
+    })
+
+    it('keeps the start of a document when another stream prints inside one of its lines', () => {
+      const c = collector()
+      const long = result(30)
+      const inside = long.indexOf('"s3"')
+      feed(c, 'stdout', reports)
+      feed(c, 'stdout', long.slice(0, inside), long.length)
+      feed(c, 'stderr', 'warning\n')
+      feed(c, 'stdout', long.slice(inside), long.length)
+
+      assert.isTrue(c.text.startsWith('{\n "result"'), c.text.slice(0, 40))
+    })
+
+    it('cuts a document longer than the document limit', () => {
+      const c = collector()
+      const huge = result(500)
+      assert.isAbove(huge.length, 1_000)
+      const longest = feed(c, 'stdout', reports + huge)
+
+      assert.isAtMost(longest, 1_000 + 7)
+      assert.isAtMost(c.text.length, 200)
+      assert.isTrue(huge.endsWith(c.text), 'what is kept is the end of the document')
+      assert.isTrue(c.text.startsWith(' '), 'the document is cut where a line starts')
+    })
+
+    it('keeps output without a line break within the document limit', () => {
+      const c = collector()
+      const longest = feed(c, 'stderr', 'x'.repeat(5_000))
+
+      assert.isAtMost(longest, 1_000 + 7)
+      assert.isAtMost(c.text.length, 200)
+    })
+
+    it('keeps at most twice the output kept of progress, cut where a report starts', () => {
+      const c = collector()
+      const longest = feed(c, 'stdout', reports.repeat(20))
+
+      assert.isAtMost(longest, 200 + 7)
+      assert.isTrue(c.text.startsWith(`${progress}\n`), 'the output starts with a whole report')
+    })
+  })
+
+  /** What `run` collects from a process that prints `text`. */
+  async function printed(text: string): Promise<string> {
+    const file = join(root, 'printed.txt')
+    writeFileSync(file, text)
+    const copy = `process.stdout.write(require('fs').readFileSync(${JSON.stringify(file)}))`
+    return (await run(process.execPath, ['-e', copy], root, process.env, 0)).output
+  }
+
+  /** `value` as Lean's `Json.pretty` lays out the checker's result: over many lines, each indented but the first. */
+  function leanPretty(value: unknown): string {
+    // `JSON.stringify` puts the last closing brace on a line of its own, where Lean ends the last line with it.
+    return JSON.stringify(value, null, 1).replace(/\n}$/, '}')
+  }
 })
 
 describe('the workspace a set of Lean sources is built in', () => {

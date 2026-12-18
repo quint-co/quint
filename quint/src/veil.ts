@@ -18,8 +18,10 @@
  * model checker into a native binary, and runs the binary, or has Veil's SMT backend
  * check its inductive invariant, search for one with `#updr`, or answer bounded queries
  * about its executions, or checks the theorems of a proof (`veilProofs.ts`).
- * The workspace keeps the binaries used last, under `.lake/quint_checkers`, and a later
- * check of the same spec runs its binary without loading the spec in Lean again.
+ * The binaries are kept under `.lake/quint_checkers`, and a later check of the same spec
+ * runs its binary without loading the spec in Lean again. A check that compiles a binary
+ * deletes all but the ones used last, as many as its `QUINT_VEIL_CHECKERS` says (4 unless
+ * set), so a check with a smaller number deletes binaries that another check kept.
  * A proof is checked against a Lean module that loads the spec, which Lake builds
  * once for the spec and the proof file's options, under `Quint/Cache` in the workspace, and again
  * when the Quint library changes. The other files of the proof are built as modules there too.
@@ -83,17 +85,44 @@ const ELAN_SHA256: Readonly<Record<string, string>> = {
 export const VEIL_OUTPUT_VERBOSITY = 4
 
 /**
- * How much of a process's output is kept, in characters. A checker on an infinite
- * state space reports progress until it is stopped, more than a string holds; what
- * is read back, the result and its trace, comes last.
+ * How much of a process's output is kept, in characters, but for a document the cut falls in,
+ * which is kept whole. A checker on an infinite state space reports progress until it
+ * is stopped, more than a string holds; what is read back, the result and its trace,
+ * comes last.
  */
-const OUTPUT_KEPT = 8 * 1024 * 1024
+export const OUTPUT_KEPT = 8 * 1024 * 1024
+
+/**
+ * How long a document of a process's output can be and still be kept whole, in characters. A longer one is cut like
+ * the rest of the output, so that what is kept stays well within what a string holds.
+ */
+export const DOCUMENT_KEPT = 16 * OUTPUT_KEPT
 
 /** The files that pin the workspace's dependencies: Veil, what Veil needs, and Lean. */
 const DEPENDENCY_FILES = ['lakefile.lean', 'lean-toolchain', 'lake-manifest.json']
 
-/** How many compiled checkers a workspace keeps, each of about 100 MB. */
+/**
+ * How many compiled checkers, each of about 100 MB, a check keeps in the workspace when it compiles one, unless
+ * `QUINT_VEIL_CHECKERS` says otherwise.
+ */
 const CHECKERS_KEPT = 4
+
+/**
+ * How many compiled checkers a check keeps in the workspace when it compiles one, given the value of
+ * `QUINT_VEIL_CHECKERS`: that positive integer, or `CHECKERS_KEPT` when the variable is unset or empty. The
+ * workspace is shared, so a later check with a smaller number deletes more of them.
+ *
+ * @returns the number, or why the value is not one
+ */
+export function checkersKept(value: string | undefined): Either<string, number> {
+  if (value === undefined || value === '') {
+    return right(CHECKERS_KEPT)
+  }
+  const kept = Number(value)
+  return /^[0-9]+$/.test(value) && Number.isSafeInteger(kept) && kept > 0
+    ? right(kept)
+    : left(`QUINT_VEIL_CHECKERS must be a positive integer, found: ${value}`)
+}
 
 /**
  * How long after its last use a checker is kept, however many checkers are used after it: a check that found it
@@ -587,7 +616,8 @@ async function elaborate<T>(
  * or the temporal properties it defines as `q::temporalProps`, in the states where the
  * definitions of its main module that `stateConstraints` names hold. With `mbt`, a
  * counterexample has what `quint run --mbt` records of its steps; without, the check
- * does not read it.
+ * does not read it. When the check compiles the checker, it then deletes the checkers
+ * of the workspace beyond the `kept` used last.
  */
 export async function check(
   workspace: VeilWorkspace,
@@ -595,6 +625,7 @@ export async function check(
   moduleName: string,
   what: VeilCheck,
   stateConstraints: string[],
+  kept: number,
   verbosityLevel: number,
   mbt = false
 ): Promise<VeilOutcome> {
@@ -602,7 +633,7 @@ export async function check(
   const dir = checkerDir(workspace, specJson, source('spec.json', CHECKER_VARIABLES))
   let used = usedChecker(dir, mbt)
   if (used === undefined) {
-    const built = await buildChecker(workspace, specJson, source, dir, verbosityLevel)
+    const built = await buildChecker(workspace, specJson, source, dir, kept, verbosityLevel)
     if (built.isLeft()) {
       return { kind: 'error', message: built.value }
     }
@@ -671,7 +702,7 @@ export function checkerDir(workspace: VeilWorkspace, specJson: string, source: s
 
 /**
  * Have Veil build the checker that `source` writes for `specJson`, install it in `dir`, and delete the checkers of
- * the workspace beyond the `CHECKERS_KEPT` used last.
+ * the workspace beyond the `kept` used last.
  *
  * @returns why the checker was not built or installed, if it was not
  */
@@ -680,6 +711,7 @@ async function buildChecker(
   specJson: string,
   source: (specPath: string, variablesPath: string) => string,
   dir: string,
+  kept: number,
   verbosityLevel: number
 ): Promise<Either<string, string>> {
   return elaborate(workspace, specJson, source, verbosityLevel, async (build, variablesPath) => {
@@ -691,7 +723,7 @@ async function buildChecker(
       }
       const installed = await installChecker(built.value.binary, variablesPath, dir)
       if (installed.isRight()) {
-        pruneCheckers(path.dirname(dir), CHECKERS_KEPT)
+        pruneCheckers(path.dirname(dir), kept)
       }
       return installed
     } finally {
@@ -1048,10 +1080,93 @@ interface RunResult {
 }
 
 /**
+ * What a process prints on its two streams, with only its end kept: `kept` characters, but for a document that the cut
+ * falls in, which is kept whole when it is at most `documentKept` long. A document starts at a line of a stream that
+ * is not indented: the checker prints a progress report on one line, and its result on many lines, each indented but
+ * the first.
+ */
+export class OutputCollector {
+  private collected = ''
+  // Where the last document starts in `collected`, or -1 when `collected` starts inside it.
+  private last = 0
+  // The last document longer than `kept` but for the last one, where it starts and ends in `collected`, or -1 for none.
+  private longStart = -1
+  private longEnd = -1
+  // Whether each stream ended a line with what it printed last; the streams' chunks interleave in `collected`.
+  private readonly lineEnded = { stdout: false, stderr: false }
+
+  constructor(private readonly kept: number = OUTPUT_KEPT, private readonly documentKept: number = DOCUMENT_KEPT) {}
+
+  /** What is kept of the output. */
+  get text(): string {
+    return this.collected
+  }
+
+  /** Add what `stream` printed, `data`. */
+  collect(stream: 'stdout' | 'stderr', data: string): void {
+    const offset = this.collected.length
+    if (this.lineEnded[stream] && data[0] !== ' ') {
+      this.startDocument(offset)
+    }
+    for (let i = data.indexOf('\n'); i !== -1 && i + 1 < data.length; i = data.indexOf('\n', i + 1)) {
+      if (data[i + 1] !== ' ') {
+        this.startDocument(offset + i + 1)
+      }
+    }
+    this.lineEnded[stream] = data.endsWith('\n')
+    this.collected += data
+    // Twice the limit before trimming, so that a trim is rare.
+    if (this.collected.length > 2 * this.kept) {
+      this.trim()
+    }
+  }
+
+  private startDocument(start: number) {
+    if (this.last >= 0 && start - this.last > this.kept) {
+      this.longStart = this.last
+      this.longEnd = start
+    }
+    this.last = start
+  }
+
+  private trim() {
+    const cut = this.collected.length - this.kept
+    // The document the cut falls in, if it is longer than `kept`: the last one, or else the last long one, as the
+    // documents after it are all shorter. The result is read back whole even when more output follows it.
+    const whole =
+      this.last >= 0 && this.last <= cut ? this.last : this.longStart >= 0 && cut < this.longEnd ? this.longStart : -1
+    if (whole >= 0 && this.collected.length - whole <= this.documentKept) {
+      if (whole > 0) {
+        this.drop(whole)
+      }
+      return
+    }
+    // Cut where a document starts, or else a line, after the cut.
+    const next = /\n[^ ]/g
+    next.lastIndex = cut
+    const found = next.exec(this.collected)
+    const line = this.collected.indexOf('\n', cut)
+    this.drop(found !== null ? found.index + 1 : line !== -1 ? line + 1 : cut)
+  }
+
+  private drop(start: number) {
+    this.collected = this.collected.slice(start)
+    this.last = this.last >= start ? this.last - start : -1
+    if (this.longStart >= start) {
+      this.longStart -= start
+      this.longEnd -= start
+    } else {
+      this.longStart = -1
+      this.longEnd = -1
+    }
+  }
+}
+
+/**
  * Run `cmd` to completion with its stdin open, as Veil's checker stops as soon as its
  * stdin closes, and collect its output.
  */
-function run(
+export function run(
   cmd: string,
   args: string[],
   cwd: string,
@@ -1063,26 +1178,21 @@ function run(
     // Decoded as streams, which keep a character whole when a chunk ends inside it.
     proc.stdout.setEncoding('utf8')
     proc.stderr.setEncoding('utf8')
-    let output = ''
-    const collect = (data: string) => {
-      output += data
-      // Twice the limit before trimming, so that a trim is rare; cut at a line, where a document starts.
-      if (output.length > 2 * OUTPUT_KEPT) {
-        const kept = output.slice(-OUTPUT_KEPT)
-        output = kept.slice(kept.indexOf('\n') + 1)
-      }
+    const output = new OutputCollector()
+    const collect = (stream: 'stdout' | 'stderr') => (data: string) => {
+      output.collect(stream, data)
       if (verbosityLevel >= VEIL_OUTPUT_VERBOSITY) {
         process.stdout.write(data)
       }
     }
-    proc.stdout.on('data', collect)
-    proc.stderr.on('data', collect)
+    proc.stdout.on('data', collect('stdout'))
+    proc.stderr.on('data', collect('stderr'))
     proc.on('error', error => {
-      resolve({ code: null, ended: String(error), output: `${output}\n${error}` })
+      resolve({ code: null, ended: String(error), output: `${output.text}\n${error}` })
     })
     proc.on('close', (code, signal) => {
       proc.stdin.end()
-      resolve({ code, ended: code !== null ? `exit code ${code}` : `signal ${signal}`, output })
+      resolve({ code, ended: code !== null ? `exit code ${code}` : `signal ${signal}`, output: output.text })
     })
   })
 }
