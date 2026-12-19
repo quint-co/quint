@@ -66,6 +66,9 @@ structure Options where
   out : Option System.FilePath := none
   /-- Write the state variables to this file, taken relative to the Lean file (`variablesJson`). -/
   variables : Option System.FilePath := none
+  /-- Write what the simulator records of each step to this file, taken relative to the Lean file
+  (`actionsJson`). -/
+  actionsFile : Option System.FilePath := none
   /-- Log every generated declaration. -/
   showCode : Bool := false
   /-- Whether the definitions the spec declares with `invariant` are stated as invariants, besides the
@@ -126,7 +129,8 @@ private def variablesJson : M Json := do
     pure (some (Json.mkObj [("name", ctx.output.itfNames.getD n n), ("id", toJson id), ("field", ← fieldName n)]))
   pure (Json.arr vars.toArray)
 
-syntax quintOption := "(" ident ":=" (ident <|> str <|> ("[" ident,* "]")) ")"
+-- `actions` is a keyword of Veil's trace syntax, so it is no identifier.
+syntax quintOption := "(" (ident <|> "actions") ":=" (ident <|> str <|> ("[" ident,* "]")) ")"
 
 /-- `quint_module "spec.qnt" (main := M) (init := i) (step := s) (invariants := [a, b]) (temporalProps := [c])
 (stateConstraints := [d])`, or a `.json` compiled by `quint compile --target json`. A name in a list may be
@@ -151,6 +155,7 @@ private def parseOptions (stx : Array (TSyntax ``quintOption)) : CommandElabM Op
       | "init", s => opts := { opts with init := some s }
       | "step", s => opts := { opts with step := some s }
       | k, _ => throwErrorAt o "unknown option {k}"
+    | `(quintOption| (actions := $v:str)) => opts := { opts with actionsFile := some v.getString }
     | `(quintOption| ($k:ident := $v:str)) =>
       match k.getId.toString with
       | "out" => opts := { opts with out := some v.getString }
@@ -198,6 +203,8 @@ def elabQuintModule : CommandElab := fun stx => do
         throwError "quint_module: the state constraint {n} is not a definition of {main.name}"
     if opts.smt && !opts.stateConstraints.isEmpty then
       throwError "quint_module: a state constraint is not supported with (smt := true)"
+    if opts.smt && opts.actionsFile.isSome then
+      throwError "quint_module: (actions := …) is not supported with (smt := true)"
     let besideFile (o : System.FilePath) :=
       if o.isAbsolute then o else (current.parent.getD "." : System.FilePath) / o
     let out := opts.out.map besideFile
@@ -214,10 +221,11 @@ def elabQuintModule : CommandElab := fun stx => do
       let ((), _) ← (emitAll.run ctx).run { showCode := opts.showCode, out }
     else
       let emitAll : M Unit := do
-        emitModule
+        let recorded ← emitModule
         emitTemporal
         emit (← `(command| #gen_spec))
         if let some v := opts.variables.map besideFile then IO.FS.writeFile v (← variablesJson).compress
+        if let some a := opts.actionsFile.map besideFile then IO.FS.writeFile a recorded.compress
       let ((), _) ← (emitAll.run ctx).run { showCode := opts.showCode, out }
     -- In Veil's registry, so that `veil module M` re-opens the module in a file that imports this one. The
     -- registry is a scoped extension, and only what `add` records reaches the olean.

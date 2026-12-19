@@ -1,0 +1,33 @@
+{"start":{"actionLabels":["c::constructor","c::__proto__"],"ideProtocol":1}}
+{"compilationStatus":{"status":"none"},"details":{"modelCheck":{"metrics":{"actionStats":[{"distinctStates":1,"label":{"$veil":"ctor","args":[],"name":"c::constructor","type":"Label"},"statesGenerated":1},{"distinctStates":1,"label":{"$veil":"ctor","args":[],"name":"c::__proto__","type":"Label"},"statesGenerated":1}],"allActionLabels":[],"diameter":0,"distinctStates":3,"history":[],"queue":2,"statesFound":3}}},"elapsedMs":1,"isCancelled":false,"isRunning":true,"startTimeMs":199076309,"status":"Running..."}
+{"compilationStatus":{"status":"none"},"details":{"modelCheck":{"metrics":{"actionStats":[{"distinctStates":2,"label":{"$veil":"ctor","args":[],"name":"c::constructor","type":"Label"},"statesGenerated":2},{"distinctStates":2,"label":{"$veil":"ctor","args":[],"name":"c::__proto__","type":"Label"},"statesGenerated":2}],"allActionLabels":[],"diameter":1,"distinctStates":5,"history":[],"queue":3,"statesFound":5}}},"elapsedMs":1,"isCancelled":false,"isRunning":true,"startTimeMs":199076309,"status":"Running..."}
+{"compilationStatus":{"status":"none"},"details":{"modelCheck":{"metrics":{"actionStats":[{"distinctStates":2,"label":{"$veil":"ctor","args":[],"name":"c::constructor","type":"Label"},"statesGenerated":3},{"distinctStates":3,"label":{"$veil":"ctor","args":[],"name":"c::__proto__","type":"Label"},"statesGenerated":3}],"allActionLabels":[],"diameter":2,"distinctStates":6,"history":[],"queue":2,"statesFound":7}}},"elapsedMs":1,"isCancelled":false,"isRunning":true,"startTimeMs":199076309,"status":"Running..."}
+{"compilationStatus":{"status":"none"},"details":{"modelCheck":{"metrics":{"actionStats":[{"distinctStates":2,"label":{"$veil":"ctor","args":[],"name":"c::constructor","type":"Label"},"statesGenerated":3},{"distinctStates":3,"label":{"$veil":"ctor","args":[],"name":"c::__proto__","type":"Label"},"statesGenerated":3}],"allActionLabels":[],"diameter":2,"distinctStates":6,"history":[],"queue":2,"statesFound":7}}},"elapsedMs":1,"isCancelled":false,"isRunning":true,"startTimeMs":199076309,"status":"Running..."}
+{"violation": {"violates": ["notTwo"], "kind": "safety_failure"},
+ "trace":
+ {"theory": {"type": "Theory", "fields": [], "$veil": "record"},
+  "states":
+  [{"transition": "after_init",
+    "index": 0,
+    "fields":
+    {"type": "State",
+     "fields": [{"value": 0, "name": "«c::n»"}],
+     "$veil": "record"}},
+   {"transition":
+    {"type": "Label", "name": "c::constructor", "args": [], "$veil": "ctor"},
+    "index": 1,
+    "fields":
+    {"type": "State",
+     "fields": [{"value": 1, "name": "«c::n»"}],
+     "$veil": "record"},
+    "choices": [{"value": 1, "name": " «toString~12» "}]},
+   {"transition":
+    {"type": "Label", "name": "c::constructor", "args": [], "$veil": "ctor"},
+    "index": 2,
+    "fields":
+    {"type": "State",
+     "fields": [{"value": 2, "name": "«c::n»"}],
+     "$veil": "record"},
+    "choices": [{"value": 1, "name": " «toString~12» "}]}]},
+ "state_fingerprint": 4,
+ "result": "found_violation"}
