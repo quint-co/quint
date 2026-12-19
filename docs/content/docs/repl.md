@@ -46,7 +46,7 @@ You can type `.help` and then press `<ENTER>` for supported REPL commands.
 ## 3. Preloading definitions
 
 In this tutorial, we are interactively constructing the module
-[kettle.qnt](https://github.com/informalsystems/quint/tree/main/examples/tutorials/repl/kettle.qnt).
+[kettle.qnt](https://github.com/quint-co/quint/blob/main/examples/tutorials/repl/kettle.qnt).
 You can load this file in the [VSCode Plugin][] and read it, if you would like
 to have a better overview of the module that we are constructing. You can also
 load this file into REPL, if you only want to evaluate expressions without
@@ -91,7 +91,7 @@ Set(2, 4, 6)
 ## 5. Writing definitions
 
 In this tutorial, we are interactively constructing the module
-[kettle.qnt](./kettle.qnt) that has the following structure:
+[kettle.qnt](https://github.com/quint-co/quint/blob/main/examples/tutorials/repl/kettle.qnt) that has the following structure:
 
 ```quint ../../../examples/tutorials/repl/kettle.qnt +=
 // The example from the REPL tutorial
@@ -104,7 +104,7 @@ We do not introduce this module in REPL, as REPL internally introduces an
 implicit module.
 
 Whenever we write four leading spaces `    ` instead of `>>> ` and `... `, we
-append the contents to the file [kettle.qnt](./kettle.qnt). For example:
+append the contents to the file [kettle.qnt](https://github.com/quint-co/quint/blob/main/examples/tutorials/repl/kettle.qnt). For example:
 
 ```quint "definitions" +=
     // an example of a definition
@@ -575,7 +575,7 @@ of `nondet` in REPL.
 **Exercise**. Figure out how REPL ended up in the above state.
 
 At some point, you may want to save particular sequences of actions.
-To see how to do it, read about [Runs](#runs).
+To see how to do it, read about [Runs](lang#runs).
 
 <a id="dataNondet"></a>
 ### 5.5. Introducing data non-determinism
