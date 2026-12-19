@@ -1,5 +1,6 @@
 /* ----------------------------------------------------------------------------------
  * Copyright 2025 Informal Systems
+ * SPDX-FileCopyrightText: Copyright (c) 2026 vDL Digital Ventures GmbH
  * Licensed under the Apache License, Version 2.0.
  * See LICENSE in the project root for license information.
  * --------------------------------------------------------------------------------- */
@@ -32,6 +33,7 @@ import {
 } from './cliReporting'
 import {
   PLACEHOLDERS,
+  apalacheInputStage,
   declaredProperties,
   guessMainModule,
   loadApalacheConfig,
@@ -68,7 +70,12 @@ export async function verifyWithTlcBackend(
     })
   }
 
-  const collisions = findTlaplusNameCollisions(mainModule.value)
+  const verifyingFlat = apalacheInputStage(prev, mainModule.value)
+  if (verifyingFlat.isLeft()) {
+    return left(verifyingFlat.value)
+  }
+
+  const collisions = findTlaplusNameCollisions(verifyingFlat.value.modules[0])
   if (collisions.length > 0) {
     return cliErr('Names collide in TLA+', {
       ...verifying,
@@ -76,13 +83,16 @@ export async function verifyWithTlcBackend(
     })
   }
 
-  const verifyingFlat = { ...prev, modules: [mainModule.value] }
-
   if (verbosity.hasProgress(verbosityLevel)) {
     console.log(chalk.green('[TLC]') + ' Compiling to TLA+ (via Apalache)...')
   }
 
-  const tlaResult = await compileToTlaplus(args.serverEndpoint, args.apalacheVersion, verifyingFlat, verbosityLevel)
+  const tlaResult = await compileToTlaplus(
+    args.serverEndpoint,
+    args.apalacheVersion,
+    verifyingFlat.value,
+    verbosityLevel
+  )
 
   if (tlaResult.isLeft()) {
     return cliErr(tlaResult.value.explanation, { ...verifying, errors: tlaResult.value.errors })
@@ -261,8 +271,11 @@ export async function verifyWithApalacheBackend(
   }
   const loadedConfig = loadedConfigResult.value
 
-  const verifyingFlat = { ...prev, modules: [prev.mainModule] }
-  const parsedSpecResult = apalacheSpecJson(verifyingFlat)
+  const verifyingFlat = apalacheInputStage(prev, prev.mainModule)
+  if (verifyingFlat.isLeft()) {
+    return left(verifyingFlat.value)
+  }
+  const parsedSpecResult = apalacheSpecJson(verifyingFlat.value)
   if (parsedSpecResult.isLeft()) {
     return cliErr(parsedSpecResult.value.explanation, { ...verifying, errors: parsedSpecResult.value.errors })
   }

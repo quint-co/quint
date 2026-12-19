@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Giving `--seed` more than once, e.g. `--seed=1 --seed=2`, is now reported as `--seed can not be specified more than once`, like for other options. Before, the error was `--seed must be a big integer, found: 1,2`
 - `quint verify --backend veil` no longer fails with a Lean type mismatch when a spec uses `st` or `th` as an identifier, and keeps escaped identifiers distinct from existing names ending in `_`
 - `quint verify --backend veil` no longer fails with a Lean type mismatch when a spec names a definition, parameter or value `x_conc` next to a state variable `x`, and `--proofs` accepts a temporal property named `e` or `i`
+- `quint verify` and `quint compile --target tlaplus` no longer fail with `No entry found for id ... in lookup table` on specs that use `allListsUpTo`, `getOnlyElement`, `foldr` or `q::debug`, which Apalache does not implement. These are replaced with Quint definitions before the spec is sent to Apalache, also where they are passed by name, as in `S.map(getOnlyElement)`. `getOnlyElement` on a set that is not a singleton can take any value in Apalache, so Apalache reports a counterexample for an invariant that depends on it, and Quint warns `Called 'getOnlyElement' on a set with <n> elements`. TLC reports it as a `CHOOSE` with no element that satisfies it. `q::debug` prints nothing (#1568, #1840)
 
 ### Security
 

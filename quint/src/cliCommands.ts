@@ -73,6 +73,7 @@ import {
   writeToJson,
 } from './cliReporting'
 import {
+  apalacheInputStage,
   declaredProperties,
   deriveVerbosity,
   getInvariants,
@@ -931,14 +932,23 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
       // The target has already been written; outputResult must not overwrite it.
       return right({ ...compiled, args: { ...args, out: undefined } })
     case 'tlaplus': {
-      const collisions = findTlaplusNameCollisions(main.value)
+      const apalacheStage = apalacheInputStage(compiled, main.value)
+      if (apalacheStage.isLeft()) {
+        return left(apalacheStage.value)
+      }
+      const collisions = findTlaplusNameCollisions(apalacheStage.value.modules[0])
       if (collisions.length > 0) {
         return cliErr('Names collide in TLA+', {
           ...compiled,
           errors: collisions.map(mkErrorMessage(compiled.sourceMap)),
         })
       }
-      const toTlaResult = await compileToTlaplus(args.serverEndpoint, args.apalacheVersion, outputStage, verbosityLevel)
+      const toTlaResult = await compileToTlaplus(
+        args.serverEndpoint,
+        args.apalacheVersion,
+        apalacheStage.value,
+        verbosityLevel
+      )
 
       return toTlaResult
         .mapRight(tla => {
