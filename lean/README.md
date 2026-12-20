@@ -370,6 +370,9 @@ The tests rerun even if only a Quint spec has changed. Lake still caches the lib
 | `TwoPhaseCommitSteps.lean` | Lean proves the same safety property over the generated steps without an SMT solver. |
 | `TemporalProofs.lean` | Lean proves termination detection for any ring size in `ewd840.qnt`. |
 | `ConflictingMap.lean` | The SMT embedding rejects a map literal with different values for the same key. The dedicated Quint fixture isolates this rejection. |
+| `RepeatedStepAction.lean` | A `step` that lists an action twice, `any { inc, inc }`, gets one Veil action for it, and Veil explores the same 4 states as for `any { inc }`. |
+| `RepeatedCallingAction.lean` | The same for an action that calls another, `any { Issue, Issue }` with `Issue` calling `take`. |
+| `RepeatedStepActionSmt.lean` | The SMT embedding of the spec of `RepeatedStepAction.lean` declares one Veil action for `inc`. |
 
 Start with an existing spec when adding a test. Add a fixture only when it isolates a behavior that
 the existing specs don't exercise.

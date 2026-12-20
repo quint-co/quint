@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `quint verify --backend veil` no longer fails with a Lean type mismatch when a spec names a definition, parameter or value `x_conc` next to a state variable `x`, and `--proofs` accepts a temporal property named `e` or `i`
 - `quint verify` and `quint compile --target tlaplus` no longer fail with `No entry found for id ... in lookup table` on specs that use `allListsUpTo`, `getOnlyElement`, `foldr` or `q::debug`, which Apalache does not implement. These are replaced with Quint definitions before the spec is sent to Apalache, also where they are passed by name, as in `S.map(getOnlyElement)`. `getOnlyElement` on a set that is not a singleton can take any value in Apalache, so Apalache reports a counterexample for an invariant that depends on it, and Quint warns `Called 'getOnlyElement' on a set with <n> elements`. TLC reports it as a `CHOOSE` with no element that satisfies it. `q::debug` prints nothing (#1568, #1840)
 - A variable or record field named `constructor` works with the Rust backend and `--backend veil`. A name that contains `__proto__` is still refused there, now with an error that names it, such as ``Quint does not support names that contain `__proto__`, rename `x__proto__` ``. Unreadable backend output is reported with its reason instead of `[object Object]`
+- `quint verify --backend veil` no longer fails with `<action> is already declared` when `step` lists the same action more than once, as in `any { inc, inc }`
 
 ### Security
 
