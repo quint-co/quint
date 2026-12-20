@@ -46,7 +46,7 @@ You can type `.help` and then press `<ENTER>` for supported REPL commands.
 ## 3. Preloading definitions
 
 In this tutorial, we are interactively constructing the module
-[kettle.qnt](https://github.com/informalsystems/quint/tree/main/examples/tutorials/repl/kettle.qnt).
+[kettle.qnt](https://github.com/quint-co/quint/tree/main/examples/tutorials/repl/kettle.qnt).
 You can load this file in the [VSCode Plugin][] and read it, if you would like
 to have a better overview of the module that we are constructing. You can also
 load this file into REPL, if you only want to evaluate expressions without
@@ -700,7 +700,7 @@ We have not covered all REPL features in this tutorial. For example, you can
 execute concrete and randomized runs, as well as randomized tests. To see these
 features, check [Tutorial 3][].
 
-[quint repository]: https://github.com/informalsystems/quint
+[quint repository]: https://github.com/quint-co/quint
 [ts-node]: https://github.com/TypeStrong/ts-node
 [REPL]: https://en.wikipedia.org/wiki/Read%E2%80%93eval%E2%80%93print_loop
 [state machine]: https://en.wikipedia.org/wiki/UML_state_machine

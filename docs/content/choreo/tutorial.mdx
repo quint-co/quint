@@ -7,17 +7,17 @@ This tutorial will guide you step-by-step through implementing a distributed two
 ## Prerequisites
 
 - [Quint](https://quint-lang.org/docs/getting-started) installed
-- Choreo files downloaded ([choreo.qnt](https://github.com/informalsystems/choreo/blob/main/choreo.qnt) and [template.qnt](https://github.com/informalsystems/choreo/blob/main/template.qnt), plus the Quint spells). Use the following commands to get them easily:
+- Choreo files downloaded ([choreo.qnt](https://github.com/quint-co/choreo/blob/main/choreo.qnt) and [template.qnt](https://github.com/quint-co/choreo/blob/main/template.qnt), plus the Quint spells). Use the following commands to get them easily:
 
 ```bash
 # Download the required Choreo files
-curl -O https://raw.githubusercontent.com/informalsystems/choreo/main/choreo.qnt
-curl -O https://raw.githubusercontent.com/informalsystems/choreo/main/template.qnt
+curl -O https://raw.githubusercontent.com/quint-co/choreo/main/choreo.qnt
+curl -O https://raw.githubusercontent.com/quint-co/choreo/main/template.qnt
 
 # Download the spells folder and files
 mkdir -p spells
-curl -o spells/basicSpells.qnt https://raw.githubusercontent.com/informalsystems/choreo/main/spells/basicSpells.qnt
-curl -o spells/rareSpells.qnt https://raw.githubusercontent.com/informalsystems/choreo/main/spells/rareSpells.qnt
+curl -o spells/basicSpells.qnt https://raw.githubusercontent.com/quint-co/choreo/main/spells/basicSpells.qnt
+curl -o spells/rareSpells.qnt https://raw.githubusercontent.com/quint-co/choreo/main/spells/rareSpells.qnt
 ```
 
 ## Overview: What is Two-Phase Commit?
@@ -458,7 +458,7 @@ quint -r two_phase_commit.qnt::two_phase_commit
 ```
 </Steps>
 
-Check out the complete two phase commit spec using Choreo [here](https://github.com/informalsystems/choreo/blob/main/examples/two_phase_commit/two_phase_commit.qnt).
+Check out the complete two phase commit spec using Choreo [here](https://github.com/quint-co/choreo/blob/main/examples/two_phase_commit/two_phase_commit.qnt).
 
 ## Advanced Features
 
@@ -472,6 +472,6 @@ This tutorial covered the basics of Choreo with a simple two-phase commit protoc
 
 ### Complete Examples
 
-- [Tendermint](https://github.com/informalsystems/choreo/tree/main/examples/tendermint) - Uses all advanced features for consensus
-- [Alpenglow](https://github.com/informalsystems/choreo/blob/main/examples/alpenglow/alpenglow.qnt) - Byzantine agreement protocol
-- [Monad BFT](https://github.com/informalsystems/choreo/tree/main/examples/monadbft) - Another consensus implementation
+- [Tendermint](https://github.com/quint-co/choreo/tree/main/examples/tendermint) - Uses all advanced features for consensus
+- [Alpenglow](https://github.com/quint-co/choreo/blob/main/examples/alpenglow/alpenglow.qnt) - Byzantine agreement protocol
+- [Monad BFT](https://github.com/quint-co/choreo/tree/main/examples/monadbft) - Another consensus implementation

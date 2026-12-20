@@ -229,7 +229,7 @@ called `scope`. This identifier is used to filter out the potential name
 clashes. This filtering happens on every lookup, which potentially slows down
 large specification. We could have done it once in the name resolution stage.
 This is tracked in the issue
-[#625](https://github.com/informalsystems/quint/issues/625).
+[#625](https://github.com/quint-co/quint/issues/625).
 
 #### 2.3.3. D3: No distinction between variables produced by multiple instances
 
@@ -253,7 +253,7 @@ module general {
 
 In the earlier versions of the language, `I3` and `I5` were treated as modules.
 We have decided to remove support for nested modules in the issue
-[#548](https://github.com/informalsystems/quint/issues/548). As a consequence
+[#548](https://github.com/quint-co/quint/issues/548). As a consequence
 of this decision, the syntax of instances became surprising: It refers to the
 concept that is not supported by the language anymore.
 
@@ -341,7 +341,7 @@ representation.
 
 To address the issue D1, we propose to simply introduce identifiers in the
 operator parameters. This rework is planned in [issue
-624](https://github.com/informalsystems/quint/issues/624).
+624](https://github.com/quint-co/quint/issues/624).
 
 Let's revisit the definition of the module `fun`:
 

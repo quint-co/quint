@@ -16,7 +16,7 @@ model based testing.
 - An installation of lmt via `go install github.com/driusan/lmt@latest` (or
   following the [lmt instructions to install from source](https://github.com/driusan/lmt#installing-lmt))
 
-If you use nix, you can use [this nix expression](https://github.com/informalsystems/quint/tree/main/docs/default.nix).
+If you use nix, you can use [this nix expression](https://github.com/quint-co/quint/tree/main/docs/default.nix).
 
 ## Writing a literate spec
 

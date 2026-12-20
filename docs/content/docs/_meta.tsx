@@ -30,7 +30,7 @@ export default {
   },
   'examples-link': {
     title: 'Examples',
-    href: 'https://github.com/informalsystems/quint/tree/main/examples',
+    href: 'https://github.com/quint-co/quint/tree/main/examples',
   },
   '-- Using specifications': {
     type: 'separator',

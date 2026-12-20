@@ -51,7 +51,7 @@ In this tutorial, you will see how to:
         
 
 If you would like to see the complete code before diving into
-the details, check [sets.qnt](https://github.com/informalsystems/quint/tree/main/examples/tutorials/sets.qnt).
+the details, check [sets.qnt](https://github.com/quint-co/quint/tree/main/examples/tutorials/sets.qnt).
         
 ## 2. Defining swap pairs
 

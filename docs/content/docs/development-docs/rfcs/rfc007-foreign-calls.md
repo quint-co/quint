@@ -220,7 +220,7 @@ space outlined by the four examples is quite large.
 [ITF Format]: https://apalache-mc.org/docs/adr/015adr-trace.html
 [Quint manual]: /docs/quint
 [Issue 2453]: https://github.com/apalache-mc/apalache/issues/2453
-[Issue 143]: https://github.com/informalsystems/quint/issues/143
+[Issue 143]: https://github.com/quint-co/quint/issues/143
 [eval]: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/eval
 [NodeJS VM]: https://nodejs.org/api/vm.html
 [JSON-RPC]: https://en.wikipedia.org/wiki/JSON-RPC#Implementations

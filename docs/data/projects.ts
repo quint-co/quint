@@ -4,7 +4,7 @@ export const projects = [
     owner: 'Tendermint',
     authors: [],
     description: "Reference specification of Tendermint's BFT consensus algorithm.",
-    repo: 'https://github.com/informalsystems/quint/tree/main/examples/cosmos/tendermint',
+    repo: 'https://github.com/quint-co/quint/tree/main/examples/cosmos/tendermint',
   },
   {
     name: 'Interchain Security',

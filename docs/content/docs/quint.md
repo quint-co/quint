@@ -463,7 +463,7 @@ Options:
                                                             [number] [default: 2]
 ```
 
-<!-- TODO: Update after https://github.com/informalsystems/quint/issues/701 -->
+<!-- TODO: Update after https://github.com/quint-co/quint/issues/701 -->
 Both backends require a [compatible installation of OpenJDK](https://quint-lang.org/docs/getting-started).
 
 ### Using Apalache (default)
@@ -639,7 +639,7 @@ exact format is to be specified in the future.
 [ADR002]: ./development-docs/architecture-decision-records/adr002-errors.md
 [Working Backwards]: https://www.allthingsdistributed.com/2006/11/working_backwards.html
 [Source map]: https://docs.google.com/document/d/1U1RGAehQwRypUTovF1KRlpiOFze0b-_2gc6fAH0KY0k/edit
-[Quint IR]: https://github.com/informalsystems/quint/blob/main/quint/src/ir/quintIr.ts
+[Quint IR]: https://github.com/quint-co/quint/blob/main/quint/src/ir/quintIr.ts
 [REPL]: https://en.wikipedia.org/wiki/Read%E2%80%93eval%E2%80%93print_loop
 [Informal Trace Format]: https://apalache-mc.org/docs/adr/015adr-trace.html
 [ITF Trace Viewer]: https://marketplace.visualstudio.com/items?itemName=informal.itf-trace-viewer

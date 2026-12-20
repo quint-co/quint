@@ -43,7 +43,7 @@ Welcome to Quint! In this short guide, we'll cover everything from installation 
  </Tabs.Tab>
  <Tabs.Tab>
 
-  Download the binaries directly from [GitHub Releases](https://github.com/informalsystems/quint/releases).
+  Download the binaries directly from [GitHub Releases](https://github.com/quint-co/quint/releases).
 
  </Tabs.Tab>
 </Tabs>
@@ -65,7 +65,7 @@ For the best experience writing Quint, you should set up your code editor with t
   1. `quint-mode` is a major mode that enables simple syntax highlighting
   2. `lsp-quint` is a client for `lsp-mode`, enabling IDE features provided by `quint-language-server`
 
-  These packages are not published anywhere for the moment. Get the files from [Quint's git repository](https://github.com/informalsystems/quint/tree/main/editor-plugins/emacs) (i.e. by cloning it) and then add a configuration like the following (which uses `use-package`):
+  These packages are not published anywhere for the moment. Get the files from [Quint's git repository](https://github.com/quint-co/quint/tree/main/editor-plugins/emacs) (i.e. by cloning it) and then add a configuration like the following (which uses `use-package`):
 
   ```elisp
   (load-file "<path-to-quint-repo>/editor-plugins/emacs/quint-mode.el")
@@ -85,7 +85,7 @@ For the best experience writing Quint, you should set up your code editor with t
  ```
 
  For Neovim:
- 1. Download the [quint.vim](https://github.com/informalsystems/quint/blob/main/editor-plugins/vim/quint.vim) file and move it to `~/.config/nvim/syntax`
+ 1. Download the [quint.vim](https://github.com/quint-co/quint/blob/main/editor-plugins/vim/quint.vim) file and move it to `~/.config/nvim/syntax`
  2. Enable automatic syntax highlighting and language server integration by adding the following lines to your `~/.config/nvim/init.vim`:
 ```vim-script
 autocmd FileType quint lua vim.lsp.start({name = 'quint', cmd = {'quint-language-server', '--stdio'}, root_dir = vim.fs.dirname()})
@@ -93,7 +93,7 @@ au BufRead,BufNewFile *.qnt  setfiletype quint
 au BufNewFile,BufReadPost *.qnt runtime syntax/quint.vim
 ```
 
- For Vim, follow the extended instructions in [here](https://github.com/informalsystems/quint/tree/main/editor-plugins/vim).
+ For Vim, follow the extended instructions in [here](https://github.com/quint-co/quint/tree/main/editor-plugins/vim).
  </Tabs.Tab>
  <Tabs.Tab>
 
@@ -105,7 +105,7 @@ au BufNewFile,BufReadPost *.qnt runtime syntax/quint.vim
 ### Write a specification
 
 <Callout>
-**Prefer AI assistance?** The [Quint LLM Kit ↗](https://github.com/informalsystems/quint-llm-kit) provides Claude Code agents and commands that help you generate Quint specs from existing code or documentation. Run `/spec:next` to get guided suggestions at any point.
+**Prefer AI assistance?** The [Quint LLM Kit ↗](https://github.com/quint-co/quint-llm-kit) provides Claude Code agents and commands that help you generate Quint specs from existing code or documentation. Run `/spec:next` to get guided suggestions at any point.
 </Callout>
 
 In order to run Quint, we first need a specification. Let's use this simple bank specification, which has a bug.
@@ -196,7 +196,7 @@ quint verify bank.qnt --invariant=no_negatives
 This will verify all possible executions of up to 10 steps. We can be confident that we fixed the issue after seeing the `[ok]` result from the `verify` command.
 </Steps>
 
-That's it! Now that you have the tools and know the workflow, you might want to learn how to write your own specs! Check out the Quint [Lessons](/docs/lessons) and [Examples ↗](https://github.com/informalsystems/quint/tree/main/examples).
+That's it! Now that you have the tools and know the workflow, you might want to learn how to write your own specs! Check out the Quint [Lessons](/docs/lessons) and [Examples ↗](https://github.com/quint-co/quint/tree/main/examples).
 
 ## Other tools built for Quint
 

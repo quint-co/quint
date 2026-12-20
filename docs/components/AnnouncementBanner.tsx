@@ -8,7 +8,7 @@ export const AnnouncementBanner = () => {
     <Banner dismissible={true} storageKey="quint-llm-kit-release">
       <b>
         Try the{' '}
-        <Link href="https://github.com/informalsystems/quint-llm-kit" target="_blank" rel="noopener noreferrer">
+        <Link href="https://github.com/quint-co/quint-llm-kit" target="_blank" rel="noopener noreferrer">
           Quint LLM Kit
         </Link>
         {' '}for extra help getting started!
