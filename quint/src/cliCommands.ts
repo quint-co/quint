@@ -865,8 +865,11 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
     return cliErr(`${veilOnly} applies only to ${scope}`, { ...verifying, errors: [] })
   }
 
+  if (prev.args.constraint && !prev.args.emitDir) {
+    return cliErr('State constraints require --emit-dir', { ...verifying, errors: [] })
+  }
   // Warn when using temporal properties with Apalache, which has only experimental support
-  if (prev.args.temporal && prev.args.backend !== 'tlc' && prev.args.backend !== 'veil') {
+  if (prev.args.temporal && prev.args.backend !== 'tlc' && prev.args.backend !== 'veil' && !prev.args.emitDir) {
     console.warn(
       chalk.yellow(
         '\n  WARNING: Apalache has experimental support for temporal properties and might give incorrect results.\n' +
@@ -884,7 +887,7 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
     }
   }
 
-  if (prev.args.backend === 'tlc') {
+  if (prev.args.backend === 'tlc' || prev.args.emitDir) {
     return verifyWithTlcBackend(prev, verifying, verbosityLevel)
   }
   if (prev.args.backend === 'veil') {

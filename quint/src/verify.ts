@@ -106,7 +106,7 @@ export async function verifyWithTlcBackend(
     return cliErr('error', { ...verifying, errors: distResult.value.errors })
   }
 
-  if (verbosity.hasProgress(verbosityLevel)) {
+  if (verbosity.hasProgress(verbosityLevel) && !args.emitDir) {
     console.log(chalk.green('[TLC]') + ' Running TLC model checker...\n')
   }
 
@@ -116,12 +116,19 @@ export async function verifyWithTlcBackend(
       tlaCode: tlaResult.value,
       moduleName: prev.main!,
       invariants: firstPassInvariants(prev),
+      invariantNames: args.emitDir ? prev.invariants : undefined,
       hasTemporal: !!args.temporal,
+      constraint: args.constraint,
     },
     args.apalacheVersion,
     tlcRuntimeConfig,
-    verbosityLevel
+    verbosityLevel,
+    args.emitDir
   )
+
+  if (args.emitDir && tlcResult.isRight()) {
+    return right({ ...verifying, status: 'ok', errors: [] })
+  }
 
   const stopping = prev.stoppingObservations.map(i => prev.observations[i])
   const unreached = 'No reachable state satisfies'
