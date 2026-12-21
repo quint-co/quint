@@ -340,9 +340,9 @@ one Quint state twice, because a payload that an earlier variant left behind sta
   means in Lean is what these definitions say.
 - `Quint/Embed.lean` translates the spec: one Lean declaration per Quint declaration, and one
   Veil action per branch of the step action, named after the user actions the branch runs through, so
-  Veil reports a verification condition per way the system can step. When two alternatives of `step`
-  run through the same user actions, each name starts with the name of its alternative, as in
-  `Issue_take_assignAll`. A definition polymorphic in the
+  Veil reports a verification condition per way the system can step. When another alternative of `step`
+  runs through the same user actions, or gives the same name, the name starts with the name of its
+  alternative, as in `Issue_take_assignAll`. A name still shared is refused. A definition polymorphic in the
   fields of a record or the variants of a sum, such as `def setA(r) = r.with("a", 1)`, has no Lean
   declaration: it is inlined at each use, at the record or sum type of that use.
 - `Quint/Smt.lean` translates the spec in the SMT encoding, and `Quint/Induction.lean` is
@@ -370,6 +370,11 @@ The tests rerun even if only a Quint spec has changed. Lake still caches the lib
 | `TwoPhaseCommitSteps.lean` | Lean proves the same safety property over the generated steps without an SMT solver. |
 | `TemporalProofs.lean` | Lean proves termination detection for any ring size in `ewd840.qnt`. |
 | `ConflictingMap.lean` | The SMT embedding rejects a map literal with different values for the same key. The dedicated Quint fixture isolates this rejection. |
+| `CalledAlternative.lean` | An alternative of `step` that calls another one, `any { take, Issue }` with `Issue` calling `take`, gets a Veil action name of its own, `Issue_take`. |
+| `CalledBranchingAlternative.lean` | The same when the called alternative has two branches, `take_0` and `take_1`. |
+| `CalledAlternativeChain.lean` | The same along a chain of calls, `Serve` calling `Issue` calling `take`, which gives `Serve_Issue_take`. |
+| `CalledTwice.lean` | A `step` without a clash keeps the names it had: `Issue_take_0` and `Issue_take_1` for `Serve`, which calls `Issue`. |
+| `ClashingBranchNames.lean` | A `step` whose branches would get the same Veil action name, `a_0` for `any { a, a_0 }` when `a` has two branches, is refused with that name. |
 
 Start with an existing spec when adding a test. Add a fixture only when it isolates a behavior that
 the existing specs don't exercise.
