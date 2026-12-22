@@ -67,11 +67,16 @@ namespace Quint.Obligation
 
 open Lean Elab Term Veil
 
+/-- The property `p` by its full name. `holds%` and `holds_temporal%` bind `th`, `st`, `e` and `i` around it, which
+would otherwise capture a property of the same name. -/
+private def globalIdent (p : Ident) : TermElabM Ident := do
+  pure (mkIdentFrom p (`_root_ ++ (← realizeGlobalConstNoOverloadWithInfo p)))
+
 syntax (name := holdsTerm) "holds% " ident : term
 
 @[term_elab holdsTerm]
 def elabHolds : TermElab := fun stx expected => do
-  let p : Ident := ⟨stx[1]⟩
+  let p ← globalIdent ⟨stx[1]⟩
   let mod ← getCurrentModule (errMsg := "holds% is used inside the module that a quint_module opened")
   let ctx ← Veil.Synthesizer.QueryCtx.ofModule mod
   let (th, st) := (mkIdent `th, mkIdent `st)
@@ -83,7 +88,7 @@ syntax (name := holdsTemporalTerm) "holds_temporal% " ident : term
 
 @[term_elab holdsTemporalTerm]
 def elabHoldsTemporal : TermElab := fun stx expected => do
-  let p : Ident := ⟨stx[1]⟩
+  let p ← globalIdent ⟨stx[1]⟩
   let mod ← getCurrentModule (errMsg := "holds_temporal% is used inside the module that a quint_module opened")
   let ctx ← Veil.Synthesizer.QueryCtx.ofModule mod
   let (th, e, i) := (mkIdent `th, mkIdent `e, mkIdent `i)

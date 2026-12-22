@@ -255,8 +255,9 @@ using it in other code editors.
 
 ### Developing the Evaluator
 
-The Quint evaluator is a rust project, and Quint uses its binary when the flag
-`--backend=rust` is given. Install the dependencies and compile with:
+The Quint evaluator is a rust project, and Quint uses its binary for `quint
+run`, `quint test` and `quint repl`, unless `--backend=typescript` is given.
+Install the dependencies and compile with:
 
 ```sh
 cd evaluator
@@ -267,11 +268,13 @@ In order for the Quint CLI to pick up the updated evaluator, you need to
 copy/link the binary to the proper folder:
 
 ```sh
-cp target/debug/quint_evaluator /home/gabriela/.quint/rust-evaluator-vX.Y.Z/quint_evaluator
+cp target/debug/quint_evaluator ~/.quint/rust-evaluator-vX.Y.Z/quint_evaluator
 ```
 
 where `X.Y.Z` is the version of the evaluator you are using
-(`QUINT_EVALUATOR_VERSION` in the Quint CLI codebase).
+(`QUINT_EVALUATOR_VERSION` in
+[quint/src/rust/binaryManager.ts](./quint/src/rust/binaryManager.ts)). If
+`QUINT_HOME` is set, use `$QUINT_HOME` in place of `~/.quint`.
 
 ### Developing the VSCode extension
 
@@ -366,21 +369,21 @@ well-known shell utilities to manipulate the output for matching test
 expectations, such as `sed` to remove machine-specific data and `head`/`tail` to
 check only parts of the output.
 
-The tests are organized under [integration-tests/](./integration-tests/):
+The tests are organized under [integration-tests/](./quint/integration-tests/):
 
-- [lang/cli.md](./integration-tests/lang/cli.md) for tests where we only match
+- [lang/cli.md](./quint/integration-tests/lang/cli.md) for tests where we only match
   the exit code. Compatible with all platforms including Windows.
-- [lang/io.md](./integration-tests/lang/io.md) for tests where we assert over
+- [lang/io.md](./quint/integration-tests/lang/io.md) for tests where we assert over
   STDOUT and STDERR output. Not run on Windows due to CRLF encoding issues.
-- [runtime/typescript/](./integration-tests/runtime/typescript/) for tests of
+- [runtime/typescript/](./quint/integration-tests/runtime/typescript/) for tests of
   the TypeScript runtime (repl, run, test commands).
-- [runtime/rust/](./integration-tests/runtime/rust/) for tests of the Rust
+- [runtime/rust/](./quint/integration-tests/runtime/rust/) for tests of the Rust
   evaluator backend (repl, run, test commands).
-- [verification.md](./integration-tests/verification.md) for tests that run
+- [verification.md](./quint/integration-tests/verification.md) for tests that run
   model checkers (Apalache and TLC) on Quint specs.
 - [veil-smoke.md](./quint/integration-tests/veil-smoke.md) for the Veil CLI smoke tests and
   [veil.md](./quint/integration-tests/veil.md) for the rest of the Veil verification suite.
-- [distribution/](./integration-tests/distribution/) for tests on downloading
+- [distribution/](./quint/integration-tests/distribution/) for tests on downloading
   and caching Apalache, the Rust evaluator binary and Veil.
 
 To run all integration tests locally:

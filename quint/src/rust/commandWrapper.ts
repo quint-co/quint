@@ -148,7 +148,7 @@ export class CommandWrapper {
 
       return parsed
     } catch (error) {
-      throw new Error(`Failed to parse data from Rust evaluator: ${error} ${JSONbig.stringify(error)}`)
+      throw new Error(`Failed to parse data from Rust evaluator: ${error}`)
     }
   }
 
@@ -235,7 +235,7 @@ export class CommandWrapper {
 
       return parsed as TestResult
     } catch (error) {
-      throw new Error(`Failed to parse test result from Rust evaluator: ${JSONbig.stringify(error)}`)
+      throw new Error(`Failed to parse test result from Rust evaluator: ${error}`)
     }
   }
 

@@ -1,0 +1,15 @@
+{"start":{"actionLabels":["step_","stutter"],"ideProtocol":1}}
+{"compilationStatus":{"status":"none"},"details":{"liveness":{"metrics":{"currentProperty":"eventuallyOne","numProperties":1,"propertiesChecked":0}}},"elapsedMs":0,"isCancelled":false,"isRunning":true,"startTimeMs":160554206,"status":"Checking liveness: eventuallyOne"}
+{"compilationStatus":{"status":"none"},"details":{"liveness":{"metrics":{"currentProperty":"eventuallyOne","numProperties":1,"propertiesChecked":1}}},"elapsedMs":0,"isCancelled":false,"isRunning":true,"startTimeMs":160554206,"status":"Checking liveness: eventuallyOne"}
+{"compilationStatus":{"status":"none"},"details":{"liveness":{"metrics":{"currentProperty":"eventuallyOne","numProperties":1,"propertiesChecked":1}}},"elapsedMs":0,"isCancelled":false,"isRunning":true,"startTimeMs":160554206,"status":"Checking liveness: eventuallyOne"}
+{"timing":
+ {"search_ns": 83500,
+  "route": "fair",
+  "properties":
+  [{"verdict": "holds",
+    "search_ns": 83500,
+    "property": "eventuallyOne",
+    "explored_states": 1}]},
+ "result": "no_violation_found",
+ "properties_checked": 1,
+ "explored_states": 1}
