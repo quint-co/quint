@@ -10,25 +10,25 @@ import { runTlaChecker } from '../src/tlc'
 
 describe('manyanReleaseTarget', () => {
   it('resolves supported platform/architecture pairs', () => {
-    assert.deepEqual(manyanReleaseTarget('darwin', 'arm64', '0.33.2').unwrap(), {
-      dirName: 'manyan-0.33.2-macos-arm64',
+    assert.deepEqual(manyanReleaseTarget('darwin', 'arm64', '0.34.0').unwrap(), {
+      dirName: 'manyan-0.34.0-macos-arm64',
       ext: '.tar.gz',
       binaryName: 'manyan',
     })
-    assert.deepEqual(manyanReleaseTarget('linux', 'x64', '0.33.2').unwrap(), {
-      dirName: 'manyan-0.33.2-linux-x86_64',
+    assert.deepEqual(manyanReleaseTarget('linux', 'x64', '0.34.0').unwrap(), {
+      dirName: 'manyan-0.34.0-linux-x86_64',
       ext: '.tar.gz',
       binaryName: 'manyan',
     })
-    assert.deepEqual(manyanReleaseTarget('win32', 'x64', '0.33.2').unwrap(), {
-      dirName: 'manyan-0.33.2-windows-x86_64',
+    assert.deepEqual(manyanReleaseTarget('win32', 'x64', '0.34.0').unwrap(), {
+      dirName: 'manyan-0.34.0-windows-x86_64',
       ext: '.zip',
       binaryName: 'manyan.exe',
     })
   })
 
   it('rejects unsupported platforms', () => {
-    const res = manyanReleaseTarget('win32', 'arm64', '0.33.2')
+    const res = manyanReleaseTarget('win32', 'arm64', '0.34.0')
     assert.isTrue(res.isLeft())
   })
 })
