@@ -53,6 +53,15 @@ export function veilDir(): string {
 }
 
 /**
+ * Get the path to the directory holding the installed checkers of the TLA+ checker
+ * standard, each in `<host>/<path>/<version>` after the URL it is named by.
+ * @returns {string} The path to the checkers directory.
+ */
+export function checkersDir(): string {
+  return path.join(quintConfigDir(), 'checkers')
+}
+
+/**
  * Get the path to the directory holding the downloaded TLA+ Community Modules.
  * @param {string} commit - The commit of the Community Modules repository.
  * @returns {string} The path to the Community Modules directory.

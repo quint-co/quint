@@ -437,10 +437,23 @@ const verifyCmd = {
         default: 'localhost:8822',
       })
       .option('backend', {
-        desc: "the backend to use for verification. 'veil' runs Veil's compiled model checker, which it downloads and builds on first use and which checks invariants on every core, and proves an --inductive-invariant with Veil's SMT backend",
+        desc: "the backend to use for verification: 'apalache', 'tlc', 'veil', or a model checker that implements the TLA+ checker standard, named by the URL of its repository, the URL of its manifest, or the folder it is installed in. 'veil' runs Veil's compiled model checker, which it downloads and builds on first use and which checks invariants on every core, and proves an --inductive-invariant with Veil's SMT backend",
         type: 'string',
-        choices: ['apalache', 'tlc', 'veil'],
         default: 'apalache',
+      })
+      .option('backend-version', {
+        desc: 'with --backend <repository URL>, the tag of the repository to take the checker from, instead of its default branch',
+        type: 'string',
+      })
+      .option('install-backend', {
+        desc: 'with --backend <URL>, download and install the checker when it is missing, without asking. Needed when there is no terminal to ask on',
+        type: 'boolean',
+        default: false,
+      })
+      .option('backend-option', {
+        desc: "with a --backend of the TLA+ checker standard, an option of that checker as <name>=<value>, for an option that the checker's manifest declares. Can be given several times",
+        type: 'string',
+        array: true,
       })
       .option('tlc-config', {
         desc: 'path to a TLC configuration file (in JSON)',
