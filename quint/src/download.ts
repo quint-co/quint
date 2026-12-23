@@ -45,7 +45,8 @@ export function releaseTarget(platform: string, arch: string): Either<string, { 
 
 /**
  * Download the `.tar.gz` at `url`, optionally verify its SHA-256 digest, and
- * install its top-level entry `entry` as `distDir/entry`.
+ * install its top-level entry `entry` as `distDir/entry`. The first `strip` folders
+ * of every path of the archive are dropped before `entry` is looked up.
  *
  * The archive is unpacked into a temporary directory and then moved into place, so
  * that other quint processes (e.g., running in parallel) never see a partially
@@ -57,7 +58,8 @@ export async function downloadAndUnpack(
   url: string,
   distDir: string,
   entry: string,
-  expectedSha256?: string
+  expectedSha256?: string,
+  strip: number = 0
 ): Promise<Either<string, string>> {
   return installAtomically(path.join(distDir, entry), async tmpDir => {
     let res: Response
@@ -92,7 +94,7 @@ export async function downloadAndUnpack(
 
     try {
       fs.mkdirSync(unpackDir)
-      await pipeline(fs.createReadStream(archive), tar.extract({ cwd: unpackDir, strict: true }))
+      await pipeline(fs.createReadStream(archive), tar.extract({ cwd: unpackDir, strict: true, strip }))
     } catch (error) {
       return left(`Error unpacking ${url}: ${error}`)
     }

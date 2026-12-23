@@ -51,3 +51,12 @@ export function rustEvaluatorDir(version: string): string {
 export function veilDir(): string {
   return path.join(quintConfigDir(), 'veil')
 }
+
+/**
+ * Get the path to the directory holding the downloaded TLA+ Community Modules.
+ * @param {string} commit - The commit of the Community Modules repository.
+ * @returns {string} The path to the Community Modules directory.
+ */
+export function communityModulesDir(commit: string): string {
+  return path.join(quintConfigDir(), `tla-community-modules-${commit}`)
+}
