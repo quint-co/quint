@@ -1,7 +1,7 @@
 {
   "name": "quint",
   "version": "0.1.0",
-  "description": "Skills for the Quint specification language: a language reference and a modeling guide for authoring .qnt specs, and a verification guide that plans and runs the checks and proofs of their properties.",
+  "description": "Use Quint to write and verify models, find bugs, and build model-based tests.",
   "author": {
     "name": "Quint Co"
   },

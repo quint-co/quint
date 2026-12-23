@@ -8,7 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## UNRELEASED
 
 ### Added
+
+- Added agent skills for bug finding and model-based testing
+
 ### Changed
+
+- Consolidated the Quint agent skills into one comprehensive skill with multiple guidelines
+
 ### Deprecated
 ### Removed
 ### Fixed

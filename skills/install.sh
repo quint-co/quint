@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 #
-# Install the Quint agent skills (quint-lang, quint-modeling, quint-verification) into the skills
-# directory of a SKILL.md-compatible coding agent.
+# Install the Quint skill for a coding agent.
 #
 # Usage:
 #   skills/install.sh <agent> [--user] [--overwrite]
@@ -15,7 +14,6 @@
 set -euo pipefail
 
 REPO_URL="https://github.com/quint-co/quint.git"
-SKILLS=(quint-lang quint-modeling quint-verification)
 
 # --- pretty output -----------------------------------------------------------
 if [ -t 1 ]; then
@@ -62,30 +60,27 @@ else
   DEST="$PWD/$sub"
 fi
 
-# --- fetch the skill folders -------------------------------------------------
-# Clone a temporary copy of the repo and remove it once the skills are copied.
-command -v git >/dev/null 2>&1 || die "git is required to install the skills"
+# --- fetch the skill folder -------------------------------------------------
+command -v git >/dev/null 2>&1 || die "git is required to install the skill"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
-info "${DIM}Fetching skills...${RESET}"
+info "${DIM}Fetching the Quint skill...${RESET}"
 git clone --quiet --depth 1 "$REPO_URL" "$TMP/quint"
-SRC="$TMP/quint/skills"
-[ -d "$SRC/quint-lang" ] || die "skills not found in clone"
+SRC="$TMP/quint/skills/quint"
+[ -f "$SRC/SKILL.md" ] || die "Quint skill missing from clone"
 
 # --- install -----------------------------------------------------------------
-info "Installing Quint skills into ${BOLD}$DEST${RESET} (${SCOPE} scope)"
+info "Installing the Quint skill into ${BOLD}$DEST${RESET} (${SCOPE} scope)"
 mkdir -p "$DEST"
-for skill in "${SKILLS[@]}"; do
-  target="$DEST/$skill"
-  if [ -e "$target" ] && [ "$OVERWRITE" -ne 1 ]; then
-    info "  ${DIM}skip${RESET}       $skill (already exists — use --overwrite to replace)"
-    continue
-  fi
+target="$DEST/quint"
+if [ -e "$target" ] && [ "$OVERWRITE" -ne 1 ]; then
+  info "  ${DIM}skip${RESET}       quint (already exists — use --overwrite to replace)"
+else
   rm -rf "$target"
-  cp -R "$SRC/$skill" "$target"
-  ok "  installed  $skill"
-done
+  cp -R "$SRC" "$target"
+  ok "  installed  quint"
+fi
 
 info ""
-ok "Done. Restart $AGENT (or reload the workspace) so it picks up the skills."
-info "${DIM}Skills can run code — review them before use, as you would any tooling.${RESET}"
+ok "Done. Restart $AGENT (or reload the workspace) so it picks up the skill."
+info "${DIM}Review the skill before use. It can run code.${RESET}"

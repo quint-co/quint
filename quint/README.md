@@ -71,21 +71,16 @@ Install [node/npm](https://nodejs.org/en/download/package-manager) if you don't 
 
 For alternative installation methods or advanced setup, see the full [Getting Started](https://quint.sh/docs/getting-started) guide.
 
-### Quint agent skills
+### Quint agent skill
 
-Quint provides three skills for coding agents.
-
-- `quint-lang` explains Quint syntax and built-in operators.
-- `quint-modeling` helps agents model systems in Quint.
-- `quint-verification` helps agents check and prove properties of a specification.
-
-Use [GitHub CLI](https://cli.github.com) v2.90.0 or later to install all three skills.
+The Quint skill helps coding agents write and verify models, find bugs, and build model-based tests.
+Install it with [GitHub CLI](https://cli.github.com) v2.90.0 or later.
 
 ```sh
-gh skill install quint-co/quint --all --pin main
+gh skill install quint-co/quint quint --pin main
 ```
 
-The [skills installation guide](https://github.com/quint-co/quint/tree/main/skills) covers manual installation and the Claude Code plugin.
+The [skill installation guide](https://github.com/quint-co/quint/tree/main/skills) covers manual installation and the Claude Code plugin.
 
 ### Example code in Quint
 
