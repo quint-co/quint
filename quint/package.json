@@ -92,6 +92,7 @@
     "apalache-distribution-integration": "txm integration-tests/distribution/apalache.md",
     "rust-distribution-integration": "txm integration-tests/distribution/rust-release.md",
     "veil-distribution-integration": "txm integration-tests/distribution/veil.md",
+    "checker-distribution-integration": "txm integration-tests/distribution/checkers.md",
     "all-integration": "npm run lang-integration && npm run ts-evaluator-integration && npm run rust-evaluator-integration && npm run verification-integration && npm run apalache-distribution-integration && npm run rust-distribution-integration",
     "generate": "npm run antlr && npm run compile && npm link && npm run api-docs && npm run update-fixtures",
     "antlr": "antlr4ts -visitor ./src/generated/Quint.g4 && antlr4ts -visitor ./src/generated/Effect.g4",
