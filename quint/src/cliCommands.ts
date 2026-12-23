@@ -39,7 +39,7 @@ import { IdGenerator, newIdGenerator } from './idGenerator'
 import { Outcome, SimulatorOptions, showTraceStatistics } from './simulation'
 import { verbosity } from './verbosity'
 import { fileSourceResolver } from './parsing/sourceResolver'
-import { verifyWithApalacheBackend, verifyWithTlcBackend } from './verify'
+import { verifyWithApalacheBackend, verifyWithManyanBackend, verifyWithTlcBackend } from './verify'
 import { checksProofs, keysCheckedWith, verifyWithVeilBackend } from './verifyVeil'
 import { inferKeysInvariants } from './veilKeys'
 import { flattenModules } from './flattening/fullFlattener'
@@ -839,7 +839,7 @@ export async function compile(typechecked: TypecheckedStage): Promise<CLIProcedu
 }
 
 /**
- * Verify a spec via a model checker (Apalache, TLC or Veil).
+ * Verify a spec via a model checker (Apalache, TLC, Manyan or Veil).
  *
  * @param prev the procedure stage produced by `typecheck`
  */
@@ -866,7 +866,7 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
   }
 
   // Warn when using temporal properties with Apalache, which has only experimental support
-  if (prev.args.temporal && prev.args.backend !== 'tlc' && prev.args.backend !== 'veil') {
+  if (prev.args.temporal && !['tlc', 'manyan', 'veil'].includes(prev.args.backend)) {
     console.warn(
       chalk.yellow(
         '\n  WARNING: Apalache has experimental support for temporal properties and might give incorrect results.\n' +
@@ -886,6 +886,9 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
 
   if (prev.args.backend === 'tlc') {
     return verifyWithTlcBackend(prev, verifying, verbosityLevel)
+  }
+  if (prev.args.backend === 'manyan') {
+    return verifyWithManyanBackend(prev, verifying, verbosityLevel)
   }
   if (prev.args.backend === 'veil') {
     return verifyWithVeilBackend(prev, verifying, verbosityLevel)

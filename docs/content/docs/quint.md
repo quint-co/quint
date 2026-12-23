@@ -427,7 +427,7 @@ Options:
   --init                 name of the initializer action[string] [default: "init"]
   --step                 name of the step action       [string] [default: "step"]
   --backend              the backend to use for verification
-                                        [string] [choices: "apalache", "tlc"] [default: "apalache"]
+                                        [string] [choices: "apalache", "tlc", "manyan", "veil"] [default: "apalache"]
   --invariant            the invariants to check, separated by commas, instead
                          of the invariant definitions of the main module [string]
   --inductive-invariant  inductive invariant to check (Apalache only). Can be
@@ -515,6 +515,16 @@ TLC runtime can be configured via `--tlc-config` with a JSON file:
   "workers": "auto"
 }
 ```
+
+### Using Manyan
+
+[Manyan][] is a fast, TLC-compatible explicit-state model checker written in C that can be used as an alternative to TLC:
+
+```sh
+quint verify --backend manyan myspec.qnt
+```
+
+Quint downloads Manyan automatically on first use. Like TLC, Manyan compiles the Quint specification to TLA+ via Apalache and performs exhaustive state enumeration for finite-state specifications, supporting invariants, temporal properties, and observations. The worker count can be configured via `--tlc-config` (`"workers"`).
 
 ### Output
 
@@ -647,3 +657,4 @@ exact format is to be specified in the future.
 [z3]: https://github.com/z3prover/z3
 [Apalache]: https://apalache-mc.org/
 [TLC]: https://lamport.azurewebsites.net/tla/tools.html
+[Manyan]: https://github.com/soasme/manyan
