@@ -11,7 +11,6 @@ import type { ProofCheck } from './veilProofs'
 import type { KeysInvariant } from './veilKeys'
 import type { SymbolicSummary, SynthesisSummary } from './verifyVeil'
 import { existsSync, readFileSync, writeFileSync } from 'fs'
-import * as readline from 'readline'
 import { basename, dirname, resolve } from 'path'
 import { cwd } from 'process'
 import chalk from 'chalk'
@@ -39,7 +38,7 @@ import { IdGenerator, newIdGenerator } from './idGenerator'
 import { Outcome, SimulatorOptions, showTraceStatistics } from './simulation'
 import { verbosity } from './verbosity'
 import { fileSourceResolver } from './parsing/sourceResolver'
-import { verifyWithApalacheBackend, verifyWithTlcBackend } from './verify'
+import { verifyWithApalacheBackend, verifyWithCheckerBackend, verifyWithTlcBackend } from './verify'
 import { checksProofs, keysCheckedWith, verifyWithVeilBackend } from './verifyVeil'
 import { inferKeysInvariants } from './veilKeys'
 import { flattenModules } from './flattening/fullFlattener'
@@ -74,6 +73,7 @@ import {
 } from './cliReporting'
 import {
   apalacheInputStage,
+  askUserYesNo,
   declaredProperties,
   deriveVerbosity,
   getInvariants,
@@ -866,7 +866,7 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
   }
 
   // Warn when using temporal properties with Apalache, which has only experimental support
-  if (prev.args.temporal && prev.args.backend !== 'tlc' && prev.args.backend !== 'veil') {
+  if (prev.args.temporal && prev.args.backend === 'apalache') {
     console.warn(
       chalk.yellow(
         '\n  WARNING: Apalache has experimental support for temporal properties and might give incorrect results.\n' +
@@ -890,7 +890,10 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
   if (prev.args.backend === 'veil') {
     return verifyWithVeilBackend(prev, verifying, verbosityLevel)
   }
-  return verifyWithApalacheBackend(prev, verifying, verbosityLevel)
+  if (prev.args.backend === 'apalache') {
+    return verifyWithApalacheBackend(prev, verifying, verbosityLevel)
+  }
+  return verifyWithCheckerBackend(prev, verifying, verbosityLevel)
 }
 
 /** Output a compiled spec in the requested format to --out or stdout.
@@ -1047,20 +1050,4 @@ export async function docs(loaded: LoadedStage): Promise<CLIProcedure<Documentat
   }
 
   return right({ ...parsing, documentation: new Map(allEntries) })
-}
-
-/**
- * Prompt the user with a yes/no question on the terminal. Defaults to "no".
- */
-function askUserYesNo(question: string): Promise<boolean> {
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stderr,
-  })
-  return new Promise(resolve => {
-    rl.question(chalk.yellow(question), answer => {
-      rl.close()
-      resolve(answer.trim().toLowerCase() === 'y')
-    })
-  })
 }

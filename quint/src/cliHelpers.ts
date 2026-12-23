@@ -1,4 +1,6 @@
 import { basename } from 'path'
+import * as readline from 'readline'
+import chalk from 'chalk'
 
 import { SourceMap, parseExpressionOrDeclaration } from './parsing/quintParserFrontend'
 import { ErrorMessage, resolveErrorLocation, resolveTraceLocations } from './ErrorMessage'
@@ -390,4 +392,20 @@ export function expandOutputTemplate(template: string, index: number, options: {
   }
 
   return template
+}
+
+/**
+ * Prompt the user with a yes/no question on the terminal. Defaults to "no".
+ */
+export function askUserYesNo(question: string): Promise<boolean> {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stderr,
+  })
+  return new Promise(resolve => {
+    rl.question(chalk.yellow(question), answer => {
+      rl.close()
+      resolve(answer.trim().toLowerCase() === 'y')
+    })
+  })
 }

@@ -19,7 +19,21 @@ import { ApalacheResult, ServerEndpoint, connect, createConfig, fetchApalache } 
 import { TlcResult, loadTlcConfig, verify as runTlc } from './tlc'
 import { apalacheSpecJson, compileToTlaplus } from './compileToTlaplus'
 import { convertInit } from './ir/initToPredicate'
-import { findTlaplusNameCollisions } from './tlaplusNames'
+import { findTlaplusNameCollisions, tlaplusName } from './tlaplusNames'
+import {
+  CheckerJob,
+  CheckerOutcome,
+  CheckerStats,
+  checkerOptions,
+  experimentalCapabilities,
+  normalizeItfTrace,
+  resolveChecker,
+  runChecker,
+  unsupportedCheck,
+} from './checkerProtocol'
+import { communityModuleFiles } from './tla/communityModules'
+import { TlaModuleFile, emitTlaplus, tlaIdentifier } from './tla/emitTlaplus'
+import { inlineAliasesInType } from './types/aliasInliner'
 import { CLIProcedure, CompiledStage, TracingStage } from './cliCommands'
 import {
   cliErr,
@@ -34,6 +48,7 @@ import {
 import {
   PLACEHOLDERS,
   apalacheInputStage,
+  askUserYesNo,
   declaredProperties,
   guessMainModule,
   loadApalacheConfig,
@@ -52,13 +67,12 @@ import { LookupTable } from './names/base'
 // TLC
 // --------------------------------------------------------------------------------
 
-export async function verifyWithTlcBackend(
+/** Check names after preparing the module for the emitter that will translate it. */
+function inputForTlaplus(
   prev: CompiledStage,
   verifying: TracingStage,
-  verbosityLevel: number
-): Promise<CLIProcedure<TracingStage>> {
-  const args = prev.args
-
+  emitter: 'apalache' | 'native'
+): CLIProcedure<CompiledStage> {
   const removeRuns = (module: QuintModule): QuintModule => {
     return { ...module, declarations: module.declarations.filter(d => d.kind !== 'def' || d.qualifier !== 'run') }
   }
@@ -70,7 +84,10 @@ export async function verifyWithTlcBackend(
     })
   }
 
-  const verifyingFlat = apalacheInputStage(prev, mainModule.value)
+  const verifyingFlat =
+    emitter === 'apalache'
+      ? apalacheInputStage(prev, mainModule.value)
+      : right({ ...prev, modules: [mainModule.value] })
   if (verifyingFlat.isLeft()) {
     return left(verifyingFlat.value)
   }
@@ -81,6 +98,19 @@ export async function verifyWithTlcBackend(
       ...verifying,
       errors: collisions.map(mkErrorMessage(prev.sourceMap)),
     })
+  }
+  return verifyingFlat
+}
+
+export async function verifyWithTlcBackend(
+  prev: CompiledStage,
+  verifying: TracingStage,
+  verbosityLevel: number
+): Promise<CLIProcedure<TracingStage>> {
+  const args = prev.args
+  const verifyingFlat = inputForTlaplus(prev, verifying, 'apalache')
+  if (verifyingFlat.isLeft()) {
+    return left(verifyingFlat.value)
   }
 
   if (verbosity.hasProgress(verbosityLevel)) {
@@ -162,6 +192,279 @@ export function tlcObservationRound(res: TlcResult<void>, remaining: number[]): 
     return { kind: 'error', message: res.value.explanation }
   }
   return { kind: 'reached', observations: [index] }
+}
+
+// --------------------------------------------------------------------------------
+// TLA+ checker standard
+// --------------------------------------------------------------------------------
+
+/** The name, in a manifest's `inputFormats`, of the JSON that `apalacheSpecJson` gives for the main module */
+const QUINT_IR_FORMAT = 'quint-ir'
+
+/**
+ * Verify with the model checker that `--backend` names by a URL or an install folder,
+ * through the TLA+ checker standard.
+ */
+export async function verifyWithCheckerBackend(
+  prev: CompiledStage,
+  verifying: TracingStage,
+  verbosityLevel: number
+): Promise<CLIProcedure<TracingStage>> {
+  const args = prev.args
+  const fail = (message: string): CLIProcedure<TracingStage> => cliErr(message, { ...verifying, errors: [] })
+  if (args.inductiveInvariant) {
+    return fail('--inductive-invariant applies only to --backend apalache and --backend veil')
+  }
+
+  const resolved = await resolveChecker(args.backend, args.backendVersion, {
+    install: args.installBackend,
+    ask: process.stdin.isTTY ? askUserYesNo : undefined,
+  })
+  if (resolved.isLeft()) {
+    return fail(resolved.value)
+  }
+  const checker = resolved.value
+  const backendTag = `[${checker.manifest.name}]`
+
+  const options = checkerOptions(checker.manifest, args.backendOption ?? [])
+  if (options.isLeft()) {
+    return fail(options.value)
+  }
+
+  // A checker that reads the Quint IR gets it instead of TLA+, with the names of Quint
+  const quintIr = checker.manifest.inputFormats?.includes(QUINT_IR_FORMAT) ?? false
+  const checkerName = quintIr ? (name: string) => name : tlaplusName
+  const config = {
+    init: checkerName('q::init'),
+    step: checkerName('q::step'),
+    temporal: args.temporal ? checkerName('q::temporalProps') : undefined,
+  }
+  const firstPass = firstPassInvariants(prev)
+  // Refused here as well as by `runChecker`, so that the spec is not compiled for a check that cannot run
+  const everyCheck = {
+    ...config,
+    invariants: [...firstPass, ...prev.observations.map((_, i) => observationInvariantName(i))],
+  }
+  const unsupported = unsupportedCheck(checker.manifest, everyCheck)
+  if (unsupported !== undefined) {
+    return fail(unsupported)
+  }
+  const experimental = experimentalCapabilities(checker.manifest, everyCheck)
+  if (experimental.length > 0) {
+    console.warn(
+      chalk.yellow(
+        `\n  WARNING: ${checker.manifest.name} has experimental support for the ${
+          experimental.length > 1 ? 'capabilities' : 'capability'
+        } ${experimental.join(', ')} and might give incorrect results.\n`
+      )
+    )
+  }
+
+  let model: Pick<CheckerJob, 'modules' | 'input'>
+  if (quintIr) {
+    const ir = apalacheSpecJson({ ...prev, modules: [prev.mainModule] })
+    if (ir.isLeft()) {
+      return cliErr(ir.value.explanation, { ...verifying, errors: ir.value.errors })
+    }
+    const module = prev.mainModule.name
+    model = {
+      modules: [],
+      input: { module, format: QUINT_IR_FORMAT, file: `${module}.qnt.json`, text: ir.value },
+    }
+  } else {
+    const input = inputForTlaplus(prev, verifying, 'native')
+    if (input.isLeft()) {
+      return left(input.value)
+    }
+    const emitted = emitTlaplus(input.value.modules[0], input.value.types)
+    if (emitted.isLeft()) {
+      return cliErr('Failed to translate to TLA+', {
+        ...verifying,
+        errors: emitted.value.map(mkErrorMessage(prev.sourceMap)),
+      })
+    }
+    const { root, extended } = emitted.value
+    const libraries = extended.length > 0 ? await communityModuleFiles(extended) : right<string, TlaModuleFile[]>([])
+    if (libraries.isLeft()) {
+      return fail(`Could not get the TLA+ Community Modules: ${libraries.value}`)
+    }
+    model = { modules: [root, ...libraries.value] }
+  }
+
+  const variables = new Map(
+    prev.mainModule.declarations.flatMap(d => {
+      const scheme = prev.types.get(d.id)
+      return d.kind !== 'var' || scheme === undefined
+        ? []
+        : [
+            [
+              quintIr ? d.name : tlaIdentifier(d.name),
+              { name: d.name, type: inlineAliasesInType(scheme.type, prev.table) },
+            ] as const,
+          ]
+    })
+  )
+
+  /**
+   * The outcome of checking the invariants `invariants`, given by their Quint names, with the first
+   * violation in Quint's terms. The property that a violation breaks is found by its name: a checker
+   * may give a temporal property that a finite trace breaks the kind `invariant`.
+   */
+  const check = async (invariants: string[], temporal?: string) => {
+    const outcome = await runChecker(
+      checker,
+      {
+        ...config,
+        temporal,
+        invariants: invariants.map(checkerName),
+        ...model,
+        options: options.value,
+      },
+      verbosityLevel
+    )
+    const verdict = outcome.chain((o): Either<string, Exclude<CheckerOutcome, { status: 'unknown' }>> => {
+      const warnings = [
+        ...o.warnings,
+        ...(o.status === 'ok' && o.search !== 'exhaustive' && o.search !== 'proof'
+          ? [`the search was ${o.search}, so a violation may exist in the states that it did not visit`]
+          : []),
+      ]
+      warnings.forEach(warning => console.warn(chalk.yellow(`${backendTag} WARNING: ${warning}`)))
+      return o.status !== 'unknown'
+        ? right(o)
+        : left(
+            `The checker ${checker.manifest.name} ${checker.manifest.version} stopped without a verdict (${o.reason})` +
+              (o.message === undefined ? '' : `: ${o.message}`) +
+              (o.stats.distinctStates === undefined ? '' : `, after it explored ${o.stats.distinctStates} states`)
+          )
+    })
+    return verdict.map(o => {
+      if (o.status === 'ok') {
+        return { stats: o.stats, violation: undefined }
+      }
+      const violation = o.violations[0]
+      return {
+        stats: {} as CheckerStats,
+        violation: {
+          kind: temporal !== undefined && violation.name === temporal ? 'temporal' : violation.kind,
+          invariant: invariants.find(i => checkerName(i) === violation.name),
+          // A checker may be unable to tell which property broke, and the states of the trace then tell
+          named: violation.name !== undefined,
+          trace: violation.trace && normalizeItfTrace(violation.trace, variables),
+        },
+      }
+    })
+  }
+
+  if (verbosity.hasProgress(verbosityLevel)) {
+    console.log(chalk.green(backendTag) + ` Running ${checker.manifest.name} ${checker.manifest.version}...`)
+  }
+  const startMs = Date.now()
+  const first = await check(firstPass, config.temporal)
+  if (first.isLeft()) {
+    return fail(first.value)
+  }
+  const { violation, stats } = first.value
+  if (stats.distinctStates !== undefined && verbosity.hasProgress(verbosityLevel)) {
+    console.log(
+      chalk.green(backendTag) +
+        (stats.exploredTransitions === undefined || stats.depth === undefined
+          ? ` Explored ${stats.distinctStates} states.`
+          : ` Explored ${stats.distinctStates} states and ${
+              stats.exploredTransitions
+            } transitions, with a diameter of ${stats.depth - 1}.`)
+    )
+  }
+
+  const stopping = prev.stoppingObservations.map(i => prev.observations[i])
+  const unreached = 'No reachable state satisfies'
+  if (stopping.length > 0) {
+    if (violation === undefined) {
+      return notObservedErr(verbosityLevel, verifying, stopping, unreached, elapsed(startMs))
+    }
+    let observed = prev.stoppingObservations.filter(i => observationInvariantName(i) === violation.invariant)
+    if (!violation.named && violation.trace !== undefined) {
+      const parsed = mergeInMany([...prev.observations, ...prev.invariants].map(e => toExpr(prev, e)))
+      if (parsed.isLeft()) {
+        return cliErr('Argument error', { ...verifying, errors: parsed.value.map(mkErrorMessage(new Map())) })
+      }
+      const stoppedBy = await apalacheStoppedBy(
+        left({ explanation: '', errors: [], traces: [violation.trace] }),
+        prev,
+        parsed.value.slice(0, prev.observations.length),
+        prev.invariants.length > 0 ? parsed.value.slice(prev.observations.length) : undefined,
+        verbosityLevel
+      )
+      if (stoppedBy.isLeft()) {
+        return fail(stoppedBy.value)
+      }
+      observed = stoppedBy.value
+    }
+    if (observed.length > 0) {
+      const names = observed.map(i => prev.observations[i])
+      return processObservedResult(violation.trace, names, startMs, verbosityLevel, verifying)
+    }
+  }
+
+  let result: CLIProcedure<TracingStage>
+  if (violation !== undefined && violation.trace === undefined) {
+    result = processTlcResult(
+      left({ explanation: `found a counterexample: ${violation.kind} violation`, errors: [], isViolation: true }),
+      startMs,
+      verbosityLevel,
+      verifying
+    )
+  } else {
+    const parsedInvariants = mergeInMany(prev.invariants.map(inv => toExpr(prev, inv)))
+    result = await processApalacheResult(
+      violation === undefined
+        ? right(undefined)
+        : left({
+            explanation: `found a counterexample: ${violation.kind} violation`,
+            errors: [],
+            traces: violation.trace && [violation.trace],
+          }),
+      startMs,
+      verbosityLevel,
+      verifying,
+      prev.invariants,
+      prev.invariants.length > 0 && parsedInvariants.isRight() ? parsedInvariants.value : undefined,
+      prev.resolver.table,
+      false
+    )
+  }
+  const withStats = result.map(stage => ({
+    ...stage,
+    exploredStates: stats.distinctStates,
+    exploredTransitions: stats.exploredTransitions,
+    diameter: stats.depth === undefined ? undefined : stats.depth - 1,
+  }))
+  return searchObservationsOnceVerified(prev, verbosityLevel, withStats, backendTag, unreached, async remaining => {
+    const round = await check(remaining.map(observationInvariantName))
+    if (round.isLeft()) {
+      return { kind: 'error', message: round.value }
+    }
+    const found = round.value.violation
+    if (found === undefined) {
+      return { kind: 'unreachable' }
+    }
+    if (!found.named && found.trace !== undefined) {
+      const parsed = mergeInMany(prev.observations.map(o => toExpr(prev, o)))
+      return parsed.isLeft()
+        ? { kind: 'error', message: 'the observations cannot be parsed' }
+        : apalacheObservationRound(
+            left({ explanation: '', errors: [], traces: [found.trace] }),
+            remaining,
+            parsed.value,
+            prev.resolver.table,
+            verbosityLevel
+          )
+    }
+    const index = remaining.find(i => observationInvariantName(i) === found.invariant)
+    return index === undefined
+      ? { kind: 'error', message: `the checker found a violation (${found.kind}) that is not an observation` }
+      : { kind: 'reached', observations: [index] }
+  })
 }
 
 // --------------------------------------------------------------------------------
