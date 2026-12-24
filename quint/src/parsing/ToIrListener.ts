@@ -17,6 +17,7 @@ import {
   QuintOpDef,
   QuintStr,
   isAnnotatedDef,
+  isPropertyQualifier,
 } from '../ir/quintIr'
 import {
   ConcreteFixedRow,
@@ -182,6 +183,16 @@ export class ToIrListener implements QuintListener {
   exitLetIn(ctx: p.LetInContext) {
     const def = this.declarationStack.pop() ?? this.undefinedDeclaration(ctx)()
     const expr = this.exprStack.pop() ?? this.undefinedExpr(ctx)()
+
+    if (def.kind === 'def' && isPropertyQualifier(def.qualifier)) {
+      // The CLI collects these definitions from the top level only, so a nested one would never be checked
+      this.errors.push({
+        code: 'QNT017',
+        message: `'${def.qualifier}' definitions must be at the top level of a module`,
+        reference: def.id,
+        data: {},
+      })
+    }
 
     // Check if what we popped is a destructuring temp variable
     if (def.kind === 'def' && def.name.startsWith('quintDestructTemp')) {
@@ -615,7 +626,6 @@ export class ToIrListener implements QuintListener {
       if (wrappedArgs.kind !== 'app' || wrappedArgs.opcode !== 'wrappedArgs') {
         // the wrapped arguments should be an application
         // see exitArgList()
-        console.debug(`[DEBUG] unexpected arguments found in arg list from: ${ctx.text}`)
         return
       }
 
@@ -640,7 +650,6 @@ export class ToIrListener implements QuintListener {
         if (wrappedArgs.kind !== 'app' || wrappedArgs.opcode !== 'wrappedArgs') {
           // the wrapped arguments should be an application
           // see exitArgList()
-          console.debug(`[DEBUG] unexpected arguments found in arg list from: ${ctx.text}`)
           return
         }
 
@@ -1361,7 +1370,6 @@ export class ToIrListener implements QuintListener {
 
   private undefinedExpr(ctx: any): () => QuintEx {
     return () => {
-      console.debug(`[DEBUG] generating undefined expr to fill hole in: ${ctx.text}`)
       const name = '__undefinedExprGenerated'
 
       // This is our undefined expr:
@@ -1384,7 +1392,6 @@ export class ToIrListener implements QuintListener {
 
   private undefinedDeclaration(ctx: any): () => QuintDeclaration {
     return () => {
-      console.debug(`[DEBUG] generating undefined declaration to fill hole in: ${ctx.text}`)
       const id = this.getId(ctx)
       return { id, kind: 'assume', name: `_undefinedDeclaration${id}`, assumption: this.undefinedExpr(ctx)() }
     }
@@ -1392,7 +1399,6 @@ export class ToIrListener implements QuintListener {
 
   private undefinedParam(ctx: any): () => QuintLambdaParameter {
     return () => {
-      console.debug(`[DEBUG] generating undefined parameter to fill hole in: ${ctx.text}`)
       const id = this.getId(ctx)
       return { id, name: `__undefinedParam${id}` }
     }
@@ -1400,7 +1406,6 @@ export class ToIrListener implements QuintListener {
 
   private undefinedType(ctx: any): () => QuintType {
     return () => {
-      console.debug(`[DEBUG] generating undefined type to fill hole in: ${ctx.text}`)
       const id = this.getId(ctx)
       return { id, kind: 'var', name: 'undefinedType' }
     }
@@ -1408,7 +1413,6 @@ export class ToIrListener implements QuintListener {
 
   private undefinedVariant(ctx: any): () => RowField {
     return () => {
-      console.debug(`[DEBUG] generating undefined variant to fill hole in: ${ctx.text}`)
       return { fieldName: `__undefinedField`, fieldType: this.undefinedType(ctx)() }
     }
   }
@@ -1522,7 +1526,6 @@ export class ToIrListener implements QuintListener {
 
     if (!metadata) {
       // Shouldn't happen but handle gracefully
-      console.debug(`[DEBUG] couldn't find metadata for destructured let def: ${def.name}`)
       const id = this.getId(ctx)
       const letExpr: QuintEx = { id, kind: 'let', opdef: def as QuintOpDef, expr }
       this.exprStack.push(letExpr)

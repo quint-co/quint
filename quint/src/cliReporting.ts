@@ -1,10 +1,12 @@
 import chalk from 'chalk'
+import { pick } from 'lodash'
 import { prettyQuintEx, printExecutionFrameRec, printTrace, terminalWidth } from './graphics'
 import { verbosity } from './verbosity'
 import { QuintEx, QuintModule } from './ir/quintIr'
 import { ExecutionFrame, newTraceRecorder } from './runtime/trace'
 import { Outcome } from './simulation'
 import JSONbig from 'json-bigint'
+import BigNumber from 'bignumber.js'
 import { Evaluator } from './runtime/impl/evaluator'
 import { newRng } from './rng'
 import {
@@ -16,9 +18,9 @@ import {
   TestedStage,
   TracingStage,
 } from './cliCommands'
-import { writeFileSync } from 'fs'
+import { closeSync, openSync, writeSync } from 'fs'
 import { resolve } from 'path'
-import { DebugMessage, ItfState, hasUnserializable, ofItfNormalized, toItf } from './itf'
+import { DebugMessage, ItfState, ItfTrace, hasUnserializable, ofItfNormalized, toItf } from './itf'
 import { addItfHeader, expandNamedOutputTemplate, expandOutputTemplate, mkErrorMessage, toExpr } from './cliHelpers'
 import { Either, left, right } from '@sweet-monads/either'
 import { cwd } from 'process'
@@ -31,6 +33,9 @@ import { findViolatedInvariants } from './rust/invariantsReporter'
 import { TestResult } from './runtime/testing'
 import { createFinders, formatError } from './errorReporter'
 import { ErrorMessage } from './ErrorMessage'
+import { Readable, Writable } from 'stream'
+import { pipeline } from 'stream/promises'
+import { Buffer } from 'buffer'
 import { Doc, brackets, format, line, nest, space, text } from './prettierimp'
 
 export type TraceHook = (index: number, status: string, vars: string[], states: QuintEx[], name?: string) => void
@@ -62,26 +67,129 @@ export function maybePrintCounterExample(
 }
 
 /**
- * Print witnesses if the appropriate verbosity is set.
+ * Print how many traces reach each observation, if the appropriate verbosity is set.
  *
  * @param verbosityLevel The verbosity level.
  * @param outcome The simulation outcome.
- * @param witnesses The list of witnesses.
+ * @param observations The list of observations.
  */
-export function maybePrintWitnesses(verbosityLevel: number, outcome: Outcome, witnesses: string[]): void {
-  if (verbosity.hasWitnessesOutput(verbosityLevel)) {
-    if (outcome.witnessingTraces.length > 0) {
-      console.log(chalk.green('Witnesses:'))
+export function maybePrintObservations(verbosityLevel: number, outcome: Outcome, observations: string[]): void {
+  if (verbosity.hasObservationsOutput(verbosityLevel)) {
+    if (outcome.observingTraces.length > 0) {
+      console.log(chalk.green('Observations:'))
     }
-    outcome.witnessingTraces.forEach((n, i) => {
+    outcome.observingTraces.forEach((n, i) => {
       const percentage = chalk.gray(`(${(((1.0 * n) / outcome.samples) * 100).toFixed(2)}%)`)
       console.log(
-        `${chalk.yellow(witnesses[i])} was witnessed in ${chalk.green(n)} trace(s) out of ${
+        `${chalk.yellow(observations[i])} was observed in ${chalk.green(n)} trace(s) out of ${
           outcome.samples
         } explored ${percentage}`
       )
     })
   }
+}
+
+/** Print whether a model checker reached each observation, if the appropriate verbosity is set. */
+export function maybePrintObservationReachability(
+  verbosityLevel: number,
+  observations: string[],
+  reached: boolean[]
+): void {
+  if (!verbosity.hasObservationsOutput(verbosityLevel) || observations.length === 0) {
+    return
+  }
+  console.log(chalk.green('Observations:'))
+  observations.forEach((observation, i) => {
+    if (reached[i]) {
+      console.log(`${chalk.yellow(observation)} was observed`)
+    } else {
+      console.log(`${chalk.yellow(observation)} was ${chalk.red('not observed')}`)
+    }
+  })
+}
+
+/**
+ * Print the invariants that a run checked and found no violation of, if the appropriate verbosity is set.
+ * The invariants are collected from the spec when no flag selects them, so the user cannot tell them from
+ * the command line alone.
+ */
+export function maybePrintCheckedInvariants(verbosityLevel: number, invariants: string[]): void {
+  if (verbosity.hasHints(verbosityLevel) && invariants.length > 0) {
+    console.log(chalk.gray(`Checked invariants: ${invariants.join(', ')}`))
+  }
+}
+
+/** The time since `startMs`, as a model checker's result line ends with it. */
+export function elapsed(startMs: number): string {
+  return chalk.gray(`(${Date.now() - startMs}ms).`)
+}
+
+/** Print that the observations `observed`, given with `--observation`, stopped a run. */
+export function maybePrintObserved(verbosityLevel: number, observed: string[], timing: string): void {
+  if (verbosity.hasResults(verbosityLevel)) {
+    const reached = observed.map(o => chalk.yellow(o)).join(', ')
+    console.log(chalk.green('[observed]') + ` Observed ${reached}, which stopped the run ` + timing)
+  }
+}
+
+/**
+ * Report a run that reached none of the observations given with `--observation`.
+ *
+ * @param summary what was not found, e.g. `No trace reached`, followed by the observations
+ */
+export function notObservedErr(
+  verbosityLevel: number,
+  stage: TracingStage,
+  observations: string[],
+  summary: string,
+  timing: string
+): CLIProcedure<TracingStage> {
+  if (verbosity.hasResults(verbosityLevel)) {
+    const names = observations.map(o => chalk.yellow(o)).join(', ')
+    console.log(chalk.red('[not observed]') + ` ${summary} ${names} ` + timing)
+  }
+  return cliErr(observations.length > 1 ? 'Observations not reached' : 'Observation not reached', {
+    ...stage,
+    status: 'not observed',
+    errors: [],
+  })
+}
+
+/**
+ * Report a model checker run that was stopped by `--observation`: print its counterexample,
+ * which reaches the observations `observed`, and succeed with status `observed`.
+ */
+export function processObservedResult(
+  trace: ItfTrace | undefined,
+  observed: string[],
+  startMs: number,
+  verbosityLevel: number,
+  stage: TracingStage
+): CLIProcedure<TracingStage> {
+  const states = printAndSaveTrace(stage, verbosityLevel, trace)
+  maybePrintObserved(verbosityLevel, observed, elapsed(startMs))
+  return right({ ...stage, status: 'observed', errors: [], trace: states, reached: observed })
+}
+
+/**
+ * Print a model checker's counterexample, if the appropriate verbosity is set, and write it to the `--out-itf` file.
+ *
+ * @returns the states of the counterexample, if there is one
+ */
+function printAndSaveTrace(
+  stage: TracingStage,
+  verbosityLevel: number,
+  itfTrace: ItfTrace | undefined
+): QuintEx[] | undefined {
+  if (itfTrace === undefined) {
+    return undefined
+  }
+  const states = ofItfNormalized(itfTrace)
+  maybePrintCounterExample(verbosityLevel, states, [], [], stage.args.hide || [])
+  if (stage.args.outItf) {
+    writeToJson(stage.args.outItf, itfTrace)
+  }
+  return states
 }
 
 /**
@@ -110,10 +218,6 @@ export function printViolatedInvariantsByIndex(violatedIndices: number[], invari
  * @param prev The previous stage context.
  */
 export function printViolatedInvariants(state: QuintEx, invariants: string[], prev: any): void {
-  if (invariants.length <= 1 && prev.args.inductiveInvariant === undefined) {
-    return
-  }
-
   const evaluator = new Evaluator(prev.resolver.table, newTraceRecorder(0, newRng()), newRng(), false)
 
   for (const inv of invariants) {
@@ -169,6 +273,7 @@ export function processTlcResult(
  * @param invariantsList The list of invariants.
  * @param invariantExprs Optional parsed invariant expressions for Rust-based evaluation.
  * @param table Optional lookup table for Rust-based evaluation.
+ * @param bounded Whether the check was bounded by `--max-steps`, which a passing run then suggests raising.
  * @returns The processed result.
  */
 export async function processApalacheResult(
@@ -178,7 +283,8 @@ export async function processApalacheResult(
   stage: TracingStage,
   invariantsList: string[],
   invariantExprs?: QuintEx[],
-  table?: LookupTable
+  table?: LookupTable,
+  bounded: boolean = true
 ): Promise<CLIProcedure<TracingStage>> {
   const elapsedMs = Date.now() - startMs
 
@@ -186,7 +292,9 @@ export async function processApalacheResult(
     if (verbosity.hasResults(verbosityLevel)) {
       console.log(chalk.green('[ok]') + ' No violation found ' + chalk.gray(`(${elapsedMs}ms).`))
       if (verbosity.hasHints(verbosityLevel)) {
-        console.log(chalk.gray('You may increase --max-steps.'))
+        if (bounded) {
+          console.log(chalk.gray('You may increase --max-steps.'))
+        }
         console.log(chalk.gray('Use --verbosity to produce more (or less) output.'))
       }
     }
@@ -194,32 +302,30 @@ export async function processApalacheResult(
   }
 
   const err = res.value
-  const trace: QuintEx[] | undefined = err.traces ? ofItfNormalized(err.traces[0]) : undefined
+  const trace = printAndSaveTrace(stage, verbosityLevel, err.traces?.[0])
   const status = trace !== undefined ? 'violation' : 'failure'
+  const loop = err.traces?.[0]?.loop
+  if (trace !== undefined && loop !== undefined && verbosity.hasStateOutput(verbosityLevel)) {
+    console.log(
+      chalk.gray(`The last state steps back to [State ${loop}], and the execution repeats from there forever.\n`)
+    )
+  }
 
-  if (trace !== undefined) {
-    maybePrintCounterExample(verbosityLevel, trace, [], [], stage.args.hide || [])
-
-    if (verbosity.hasResults(verbosityLevel)) {
-      console.log(chalk.red(`[${status}]`) + ' Found an issue ' + chalk.gray(`(${elapsedMs}ms).`))
-      const itfStates = err.traces?.[0]?.states
-      const lastItfState = itfStates?.[itfStates.length - 1]
-      if (invariantExprs && table && lastItfState) {
-        if (hasUnserializable(lastItfState)) {
-          // The Rust evaluator cannot load values Apalache did not serialize
-          console.warn(
-            chalk.yellow(
-              'Warning: could not determine violated invariants: the last state contains values Apalache could not serialize'
-            )
+  if (trace !== undefined && verbosity.hasResults(verbosityLevel)) {
+    console.log(chalk.red(`[${status}]`) + ' Found an issue ' + chalk.gray(`(${elapsedMs}ms).`))
+    const itfStates = err.traces?.[0]?.states
+    const lastItfState = itfStates?.[itfStates.length - 1]
+    if (invariantExprs && table && lastItfState) {
+      if (hasUnserializable(lastItfState)) {
+        // The Rust evaluator cannot load values Apalache did not serialize
+        console.warn(
+          chalk.yellow(
+            'Warning: could not determine violated invariants: the last state contains values Apalache could not serialize'
           )
-        } else {
-          await printViolatedInvariantsWithRust(invariantsList, verbosityLevel, invariantExprs, table, lastItfState)
-        }
+        )
+      } else {
+        await printViolatedInvariantsWithRust(invariantsList, verbosityLevel, invariantExprs, table, lastItfState)
       }
-    }
-
-    if (stage.args.outItf && err.traces) {
-      writeToJson(stage.args.outItf, err.traces[0])
     }
   }
   return left({
@@ -246,17 +352,125 @@ async function printViolatedInvariantsWithRust(
   }
 }
 
-export function outputJson(stage: ProcedureStage): string {
-  return jsonStringOfOutputStage(pickOutputStage(stage))
+type JsonOutput<T> = T extends number ? void : T extends Writable ? Promise<void> : string
+
+/** Serialize a stage to a string, file descriptor, or stream, with the corresponding return type. */
+export function outputJson(stage: ProcedureStage): string
+// eslint-disable-next-line no-redeclare -- TypeScript overloads share one runtime implementation.
+export function outputJson<T extends number | Writable | undefined>(
+  stage: ProcedureStage,
+  destination: T
+): JsonOutput<T>
+// eslint-disable-next-line no-redeclare -- TypeScript overloads share one runtime implementation.
+export function outputJson(stage: ProcedureStage, destination?: number | Writable): string | void | Promise<void> {
+  const json = pickOutputStage(stage)
+  if (destination === undefined) return jsonStringOfOutputStage(json)
+  if (typeof destination === 'number') return writeJsonToFd(destination, json)
+  // A Writable supplies backpressure for pipes; writeSync on a nonblocking stdout can fail with EAGAIN.
+  return pipeline(Readable.from(bufferedJsonChunks(json), { objectMode: false }), destination, { end: false })
 }
 
 export function writeOutputToJson(filename: string, stage: ProcedureStage): void {
-  const path = resolve(cwd(), filename)
-  writeFileSync(path, outputJson(stage))
+  const fd = openSync(resolve(cwd(), filename), 'w')
+  try {
+    outputJson(stage, fd)
+  } finally {
+    closeSync(fd)
+  }
 }
 
-export function jsonStringOfOutputStage(json: any): string {
+export function jsonStringOfOutputStage(json: unknown): string {
+  // String transport is still required for servers that cannot read local files.
   return JSONbig.stringify(json, replacer)
+}
+
+/** Write the same compact JSON as JSONbig.stringify(json, replacer), with bounded output buffering. */
+export function writeJsonToFd(fd: number, json: unknown): void {
+  for (const buffer of bufferedJsonChunks(json)) {
+    let offset = 0
+    while (offset < buffer.length) {
+      offset += writeSync(fd, buffer, offset, buffer.length - offset)
+    }
+  }
+}
+
+function* bufferedJsonChunks(json: unknown): Generator<Buffer> {
+  let chunks: string[] = []
+  let length = 0
+  for (const chunk of serializeJson(json)) {
+    chunks.push(chunk)
+    length += chunk.length
+    if (length >= 65536) {
+      yield Buffer.from(chunks.join(''), 'utf8')
+      chunks = []
+      length = 0
+    }
+  }
+  if (length > 0) yield Buffer.from(chunks.join(''), 'utf8')
+}
+
+/**
+ * Follow json-bigint's toJSON/replacer order, number handling and key order.
+ * Delegate quoting to json-bigint too: its Unicode escapes differ from native JSON.stringify.
+ * Shared definitions must be visited at every reference, not deduplicated.
+ */
+function* serializeJson(json: unknown): Generator<string> {
+  function* quote(value: string): Generator<string> {
+    yield '"'
+    for (let start = 0; start < value.length; ) {
+      let end = Math.min(start + 16384, value.length)
+      // Do not split a UTF-16 surrogate pair across UTF-8 writes.
+      const last = value.charCodeAt(end - 1)
+      if (end < value.length && last >= 0xd800 && last <= 0xdbff) end--
+      yield JSONbig.stringify(value.slice(start, end)).slice(1, -1)
+      start = end
+    }
+    yield '"'
+  }
+  const prepare = (holder: object, key: string | number) => {
+    let value: unknown = Reflect.get(holder, String(key))
+    const bigNumber = value != null && (value instanceof BigNumber || BigNumber.isBigNumber(value))
+    if (value && typeof value === 'object' && 'toJSON' in value && typeof value.toJSON === 'function') {
+      value = value.toJSON(key)
+    }
+    return { value: replacer(String(key), value) as unknown, bigNumber }
+  }
+  const present = (value: unknown) => value !== undefined && typeof value !== 'function' && typeof value !== 'symbol'
+  function* visit(value: unknown, bigNumber: boolean): Generator<string> {
+    if (typeof value === 'string') {
+      if (bigNumber) yield value
+      else yield* quote(value)
+    } else if (value === null || typeof value !== 'object') {
+      yield JSONbig.stringify(value)
+    } else if (Object.prototype.toString.call(value) === '[object Array]') {
+      // json-bigint recognizes arrays by their object tag, rather than instanceof.
+      const array = value as unknown[]
+      yield '['
+      const length = array.length
+      for (let i = 0; i < length; i++) {
+        if (i > 0) yield ','
+        const entry = prepare(array, i)
+        if (present(entry.value)) yield* visit(entry.value, entry.bigNumber)
+        else yield 'null'
+      }
+      yield ']'
+    } else {
+      yield '{'
+      let first = true
+      for (const key of Object.keys(value)) {
+        const entry = prepare(value, key)
+        if (!present(entry.value)) continue
+        if (!first) yield ','
+        first = false
+        yield* quote(key)
+        yield ':'
+        yield* visit(entry.value, entry.bigNumber)
+      }
+      yield '}'
+    }
+  }
+  const root = prepare({ '': json }, '')
+  if (present(root.value)) yield* visit(root.value, root.bigNumber)
 }
 
 /**
@@ -265,48 +479,48 @@ export function jsonStringOfOutputStage(json: any): string {
  * @param filename name of the file to write to
  * @param json is an object tree to write
  */
-export function writeToJson(filename: string, json: any) {
-  const path = resolve(cwd(), filename)
-  writeFileSync(path, jsonStringOfOutputStage(json))
-}
-
-// Extract just the parts of a ProcedureStage that we use for the output
-// See https://stackoverflow.com/a/39333479/1187277
-const pickOutputStage = ({
-  stage,
-  warnings,
-  modules,
-  table,
-  types,
-  effects,
-  errors,
-  documentation,
-  passed,
-  failed,
-  ignored,
-  status,
-  trace,
-  seed,
-  main,
-}: ProcedureStage) => {
-  return {
-    stage,
-    warnings,
-    modules,
-    table,
-    types,
-    effects,
-    errors,
-    documentation,
-    passed,
-    failed,
-    ignored,
-    status,
-    trace,
-    seed,
-    main,
+export function writeToJson(filename: string, json: unknown) {
+  const fd = openSync(resolve(cwd(), filename), 'w')
+  try {
+    writeJsonToFd(fd, json)
+  } finally {
+    closeSync(fd)
   }
 }
+
+// Keep this list explicit: a ProcedureStage also carries compiler internals and CLI arguments.
+const pickOutputStage = (stage: ProcedureStage) =>
+  pick(stage, [
+    'stage',
+    'warnings',
+    'modules',
+    'table',
+    'types',
+    'effects',
+    'errors',
+    'documentation',
+    'passed',
+    'failed',
+    'ignored',
+    'status',
+    'trace',
+    'seed',
+    'invariants',
+    'violated',
+    'exploredStates',
+    'exploredTransitions',
+    'diameter',
+    'elapsedMs',
+    'reached',
+    'inductionChecks',
+    'proofs',
+    'synthesis',
+    'symbolic',
+    'addedInvariants',
+    'messages',
+    'message',
+    'main',
+  ])
 
 export function cliErr<Stage>(msg: string, stage: ErrorData): Either<ErrResult, Stage> {
   return left({ msg, stage })

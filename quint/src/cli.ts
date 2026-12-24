@@ -32,6 +32,8 @@ import { verbosity } from './verbosity'
 
 import { version } from './version'
 import { DEFAULT_APALACHE_VERSION_TAG, exitWithError, parseServerEndpoint } from './apalache'
+import { propertyFlagErrors } from './cliHelpers'
+import { veilCmd } from './veilCommand'
 
 const defaultOpts = (yargs: any) =>
   yargs.option('out', {
@@ -55,13 +57,30 @@ const compileOpts = (yargs: any) =>
       type: 'string',
     })
     .option('invariant', {
-      desc: 'the invariants to check, separated by commas',
+      desc: 'the invariants to check, separated by commas, instead of the invariant definitions of the main module',
       type: 'string',
     })
     .option('temporal', {
       desc: 'the temporal properties to check, separated by commas',
       type: 'string',
     })
+
+// Options that turn off the main module's `invariant` definitions, and that look for observations. They are
+// declared right after `--invariants`, so that `--help` lists the property options together.
+const propertyOptions = {
+  'no-invariant': {
+    desc: 'check no invariants, including the invariant definitions of the main module',
+    type: 'boolean',
+    default: false,
+  },
+  observation: {
+    desc: 'observation to look for: a definition name or an expression. The command stops at the first trace that reaches one, and fails if none is reached. Can be given several times',
+    type: 'array',
+    // One value per flag, so that `--observation obs spec.qnt` leaves the input file alone
+    nargs: 1,
+    default: [],
+  },
+}
 
 // Chain async CLIProcedures
 //
@@ -286,19 +305,20 @@ const runCmd = {
         default: 'step',
       })
       .option('invariants', {
-        desc: 'space separated list of invariants to check (definition names). When specified, all invariants are combined with AND and checked together, with detailed reporting of which ones were violated',
+        desc: 'space separated list of invariants to check (definition names), instead of the invariant definitions of the main module. All invariants are combined with AND and checked together, with detailed reporting of which ones were violated',
         type: 'array',
         default: [],
       })
       .option('invariant', {
-        desc: 'invariant to check: a definition name or an expression. Can be used together with --invariants',
+        desc: 'invariant to check, instead of the invariant definitions of the main module: a definition name or an expression. Can be used together with --invariants',
         type: 'string',
-        default: 'true',
       })
+      .options(propertyOptions)
       .option('witnesses', {
-        desc: 'space separated list of witnesses to report on (counting for how many traces the witness is true)',
+        desc: 'space separated list of expressions to report on (counting for how many traces each one is true)',
         type: 'array',
         default: [],
+        deprecated: 'declare observation definitions, or use --observation',
       })
       .option('hide', {
         desc: 'space separated list of variable names to hide from the terminal output (does not affect ITF output)',
@@ -347,17 +367,46 @@ const verifyCmd = {
       .option('init', { default: 'init' })
       .option('step', { default: 'step' })
       .option('invariants', {
-        desc: 'space separated list of invariants to check (definition names). When specified, all invariants are combined with AND and checked together, with detailed reporting of which ones were violated',
+        desc: 'space separated list of invariants to check (definition names), instead of the invariant definitions of the main module. All invariants are combined with AND and checked together, with detailed reporting of which ones were violated',
         type: 'array',
         default: [],
+      })
+      .options(propertyOptions)
+      .option('search-observations', {
+        desc: 'once the invariants hold, search for each observation definition of the main module, with up to one more model checker run per observation',
+        type: 'boolean',
+        default: false,
       })
       .option('inductive-invariant', {
         desc: 'inductive invariant to check. Can be used together with ordinary invariants.',
         type: 'string',
       })
+      .option('proofs', {
+        desc: "with --backend veil, a Lean file whose theorem <property>_holds proves 'holds% <property>' for each of --invariants, that it holds in every reachable state, and 'holds_temporal% <property>' for each of --temporal, that every behavior satisfies it, for every value of the constants. A proof counts only on Lean's standard axioms. The file names each of these properties in its quint_module, and it may import the other Lean files of its folder",
+        type: 'string',
+      })
+      .option('trust-smt', {
+        desc: "with --proofs, also count a proof that rests on answers of the SMT solver that Lean's kernel does not check, which Veil gives unless the proof sets veil.smt.trust to false. A sorry, admit or stop written in a file of the proof still does not count",
+        type: 'boolean',
+        default: false,
+      })
+      .option('synthesize-invariant', {
+        desc: "with --backend veil, search with Veil's invariant synthesizer (#updr) for invariants that make the given invariant inductive, together with the invariants of --invariants, for every value of the constants. What it finds is printed as Veil writes it, and counts only when Veil certifies it with a theorem that Lean's kernel checks on Lean's standard axioms",
+        type: 'string',
+      })
+      .option('symbolic', {
+        desc: "with --backend veil, check the invariants with Veil's SMT solver in every execution of up to --max-steps steps, for every value of the constants. A counterexample is printed as Veil writes it. The solver tends to give up past about 10 steps",
+        type: 'boolean',
+        default: false,
+      })
       .option('out-itf', {
         desc: 'output the trace in the Informal Trace Format to file, e.g., out.itf.json (suppresses all console output)',
         type: 'string',
+      })
+      .option('mbt', {
+        desc: '(experimental) with --backend veil, whether to produce metadata to be used by model-based testing',
+        type: 'boolean',
+        default: false,
       })
       .option('max-steps', {
         desc: 'the maximum number of steps in every trace',
@@ -388,14 +437,19 @@ const verifyCmd = {
         default: 'localhost:8822',
       })
       .option('backend', {
-        desc: 'the backend to use for verification',
+        desc: "the backend to use for verification. 'veil' runs Veil's compiled model checker, which it downloads and builds on first use and which checks invariants on every core, and proves an --inductive-invariant with Veil's SMT backend",
         type: 'string',
-        choices: ['apalache', 'tlc'],
+        choices: ['apalache', 'tlc', 'veil'],
         default: 'apalache',
       })
       .option('tlc-config', {
         desc: 'path to a TLC configuration file (in JSON)',
         type: 'string',
+      })
+      .option('state-constraints', {
+        desc: 'space separated list of state constraint definition names of the main module (veil backend only). States failing the constraints are neither counted, checked against the invariants, nor explored further.',
+        type: 'array',
+        default: [],
       })
       .coerce('server-endpoint', (arg: string) => {
         const errorOrEndpoint = parseServerEndpoint(arg)
@@ -436,6 +490,11 @@ const docsCmd = {
 
 // Perform parser input validation.
 const validate = (argv: any, opts: any) => {
+  // yargs parses `--invariant x --no-invariant` as a repeated `--invariant`, so these errors are reported first
+  const propertyErrors = propertyFlagErrors(argv)
+  if (propertyErrors.length > 0) {
+    throw new Error(propertyErrors.join('\n'))
+  }
   // Validate that only array options can be specified more than once.
   for (const key in argv) {
     if (key == 'commands' && (argv['_'][0] || 'repl') === 'repl') {
@@ -444,7 +503,9 @@ const validate = (argv: any, opts: any) => {
       // on positional arguments, thus making this special case necessary.
       continue
     }
-    if (key !== '_' && !opts.array.includes(key) && Array.isArray(argv[key])) {
+    // Yargs stores each option under its kebab-case name (e.g. "state-constraints") and under a camelCase alias
+    // (e.g. "stateConstraints"), which `opts.array` does not list. The kebab-case entry is checked instead.
+    if (key !== '_' && !/[A-Z]/.test(key) && !opts.array.includes(key) && Array.isArray(argv[key])) {
       throw new Error(`--${key} can not be specified more than once`)
     }
   }
@@ -461,7 +522,21 @@ const validate = (argv: any, opts: any) => {
   return true
 }
 
-function coerceSeed(seedText: string): BigInt {
+// An unknown word after `--observation a` is most likely a second observation, which the flag does not take
+function observationListHint(msg: string): string {
+  const unknown = msg.match(/^Unknown arguments?: (.*)$/)?.[1].split(', ') ?? []
+  const args = process.argv.slice(2)
+  const isObservation = (arg: string) => arg === '--observation' || arg.startsWith('--observation=')
+  const afterObservation = unknown.some(u => args.indexOf(u) > 0 && args.slice(0, args.indexOf(u)).some(isObservation))
+  return afterObservation ? '\nGive --observation once per observation, as in --observation a --observation b' : ''
+}
+
+function coerceSeed(seedText: string | string[]): BigInt | string[] {
+  if (Array.isArray(seedText)) {
+    // --seed was given more than once. Leave it as is, so `validate` reports
+    // that, instead of failing to parse the values joined together.
+    return seedText
+  }
   // since yargs does not has a type for big integers,
   // we do it with a fallback
   try {
@@ -483,8 +558,18 @@ async function main() {
     .command(testCmd)
     .command(verifyCmd)
     .command(docsCmd)
+    .command(veilCmd)
     .demandCommand(1)
     .check(validate)
+    .fail((msg: string | null | undefined, err: Error | undefined) => {
+      // yargs passes no message for an error that a command handler rejects with, whose stack is worth keeping
+      if (msg === null || msg === undefined) {
+        console.error(err)
+      } else {
+        console.error(msg + observationListHint(msg))
+      }
+      process.exit(1)
+    })
     .version(version)
     .strict()
     .parse()

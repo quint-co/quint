@@ -9,21 +9,108 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The Rust backend now supports integers outside the 64-bit range, like the TypeScript backend, e.g. `2^256 - 1`. Before, integer literals outside the i64 range were rejected with `QNT600`, and overflow arithmetic failed with `QNT601` (#1995)
+- Added agent skills for bug finding and model-based testing
 
 ### Changed
 
-- The Rust backend no longer enumerates intervals, `tuples`, `powerset` and `setOfMaps` into a set when it only needs to iterate over them (`fold`, `exists`, `forall`, `map`, `filter`, `mapBy`, `flatten`, `setToMap`, `getOnlyElement`, and the domain of `setOfMaps(...).oneOf()`). `exists` and `forall` stop at the first match without building the set, so e.g. `1.to(30).powerset().exists(s => ...)` no longer runs out of memory
-- The Rust backend now iterates intervals in ascending order, e.g. `0.to(9).fold([], (acc, e) => acc.append(e))` returns `[0, 1, ..., 9]`. The order of `fold` over sets remains unspecified
-- With the Rust backend, a `--seed` from a previous version can produce a different trace in this version for specs that pick from `setOfMaps` with `oneOf`.
+- Consolidated the Quint agent skills into one comprehensive skill with multiple guidelines
 
 ### Deprecated
 ### Removed
 ### Fixed
 
 - `quint verify` with the Apalache backend no longer exits 0 with no output when reporting a counterexample throws. The error is printed to stderr and the process exits non-zero. Values Apalache cannot serialize (`#unserializable`, such as a set of maps) are printed as `<unserializable: ...>` with Apalache's raw text, so the violation itself is reported (#2074)
+
+### Security
+
+## v0.35.1 -- 2026-12-23
+
+### Added
+
+- `quint verify --backend veil` reads the environment variable `QUINT_VEIL_CHECKERS`, the number of compiled model checkers that a check keeps in the Veil workspace when it compiles one, 4 when it is unset or empty. The workspace is shared, so a check with a smaller number deletes checkers that another check kept. A value that is not a positive integer fails the check before Veil is set up
+- `quint verify --backend veil` writes `exploredTransitions` and `diameter` beside `exploredStates` in the JSON of `--out`, when its search of the invariants finds no violation, and prints them in the line `[Veil] Explored ...`. The diameter is the number of steps of the longest of the shortest executions that reach each state, one less than the depth that TLC reports when it runs with one worker
+- `quint verify --backend veil --mbt` writes `mbt::actionTaken` and `mbt::nondetPicks` in each state of a counterexample to an invariant, and of an execution that reaches an `--observation`, as `quint run --mbt` writes them. A lasso, the counterexample to a `--temporal` property that ends in a loop, gets neither. Other backends refuse `--mbt`, and so does the Veil backend for a `nondet` of a polymorphic type
+
+### Changed
+
+- `quint compile --out <file>` writes to `<file>` the JSON that `quint compile` prints without `--out`, which has only the main module, and prints nothing. Before, it printed that JSON, and wrote to `<file>` every module before flattening, as `quint typecheck --out` does
+
+### Deprecated
+### Removed
+### Fixed
+
+- `quint compile` and `quint verify` no longer crash with `RangeError: Invalid string length` on a large spec. They write JSON in pieces, and send Apalache only the parts of the spec that it reads. A spec that is still too large to be sent to Apalache is reported as an error (#2046)
+- `quint compile --target tlaplus --out <file>` writes the TLA+ to `<file>`, instead of printing it and writing the JSON of the spec to `<file>`, and leaves `<file>` unchanged when the translation fails (#2112)
+- `quint verify --backend tlc` reports why Apalache failed to translate the spec to TLA+, instead of `error`
+- Quint no longer prints `[DEBUG]` lines on stdout for some syntax errors
+- `quint verify --backend tlc` and `quint compile --target tlaplus` report an error when two names become the same TLA+ identifier, such as `a::x` and `a_x`, instead of checking or printing a different model (#2072)
+- Fixed `quint verify --backend veil` reporting `the Veil model checker reported no result` for a long counterexample. Quint keeps only the end of the checker's output, and cut it inside a counterexample longer than what it keeps, 8 Mi characters
+- `quint verify --backend veil` fails with `found an execution that reaches <observations>, which could not be read: <reason>` when it cannot read the execution that reaches an `--observation`, as it fails for a counterexample to an invariant. Before, it reported the observation as reached, printed no trace and wrote no `--out-itf` file
+- `quint compile` no longer truncates its output to 64KiB when stdout is a pipe
+- `quint verify --backend apalache` reports `failed to read Apalache config: ...` when the file given with `--apalache-config` cannot be read or parsed, instead of crashing with `TypeError: Do not know how to serialize a BigInt` (#2100)
+- Type checking no longer copies a type once for every level of its nesting, which made specs with deeply nested record and sum types several times slower to check
+- Giving `--seed` more than once, e.g. `--seed=1 --seed=2`, is now reported as `--seed can not be specified more than once`, like for other options. Before, the error was `--seed must be a big integer, found: 1,2`
+- `quint verify --backend veil` no longer fails with a Lean type mismatch when a spec uses `st` or `th` as an identifier, and keeps escaped identifiers distinct from existing names ending in `_`
+- `quint verify --backend veil` no longer fails with a Lean type mismatch when a spec names a definition, parameter or value `x_conc` next to a state variable `x`, and `--proofs` accepts a temporal property named `e` or `i`
+- `quint verify` and `quint compile --target tlaplus` no longer fail with `No entry found for id ... in lookup table` on specs that use `allListsUpTo`, `getOnlyElement`, `foldr` or `q::debug`, which Apalache does not implement. These are replaced with Quint definitions before the spec is sent to Apalache, also where they are passed by name, as in `S.map(getOnlyElement)`. `getOnlyElement` on a set that is not a singleton can take any value in Apalache, so Apalache reports a counterexample for an invariant that depends on it, and Quint warns `Called 'getOnlyElement' on a set with <n> elements`. TLC reports it as a `CHOOSE` with no element that satisfies it. `q::debug` prints nothing (#1568, #1840)
+- A variable or record field named `constructor` works with the Rust backend and `--backend veil`. A name that contains `__proto__` is still refused there, now with an error that names it, such as ``Quint does not support names that contain `__proto__`, rename `x__proto__` ``. Unreadable backend output is reported with its reason instead of `[object Object]`
+
+### Security
+
+## v0.35.0 -- 2026-11-27
+
+### Added
+
+- `quint verify --backend veil` checks a spec with Veil's compiled model checker, which `quint` downloads and builds on first use, and which checks invariants on every core, as TLC does. With it, `--state-constraints` names the definitions that a state must satisfy to be explored
+- With `--backend veil`, `--inductive-invariant` is proved by Veil's SMT backend for every value of the constants. When static analysis allows it, `quint` adds the invariants `m.keys() == S` that rule out counterexamples at a key that a map lacks
+- `quint verify --backend veil --proofs <file>` checks a Lean file that proves each invariant of `--invariants` in every reachable state, and each temporal property of `--temporal` on every behavior, on Lean's standard axioms. `--trust-smt` also counts a proof that rests on answers of the SMT solver
+- `quint verify --backend veil --synthesize-invariant <name>` searches with Veil's `#updr` for invariants that make `<name>` inductive, and reports what Veil certifies
+- `quint verify --backend veil --symbolic` checks the invariants with Veil's SMT solver in every execution of up to `--max-steps` steps
+- `quint veil status` tells whether Veil is ready, and `quint veil install` sets it up ahead of the first check
+- The `quint-verification` agent skill, which plans and runs the verification of a spec
+- `unwrap` and `filterMap` in `basicSpells`
+
+### Changed
+
+- When a command fails, the JSON that `--out` writes gives the reason in `message`
+
+### Deprecated
+### Removed
+### Fixed
+### Security
+
+## v0.34.0 -- 2026-11-22
+
+### Added
+
+- `invariant` and `observation` definitions, which are `val`s that `quint run` and `quint verify` collect by name. Every `invariant` of the main module is checked, and every `observation` is reported as reached or not, including the ones that the main module imports unqualified (`import P.*`). `invariant` and `observation` can still be used as names
+- `--observation O` for `quint run` and `quint verify` stops at the first trace that reaches `O` and reports it with the status `observed`. When no `--observation` is reached, the command fails with exit code 1
+- `--no-invariant` turns the declared invariants off
+- `quint verify --search-observations` searches for each `observation` definition once the invariants hold, with at most one more model checker run per observation
+- The Rust backend now supports integers outside the 64-bit range, like the TypeScript backend, e.g. `2^256 - 1`. Before, integer literals outside the i64 range were rejected with `QNT600`, and overflow arithmetic failed with `QNT601` (#1995)
+
+### Changed
+
+- `--invariant` and `--invariants` replace the `invariant` definitions of the main module, which are checked when neither is given. `quint run` prints the invariants that it checked at verbosity 2 and above
+- Observation counts are printed at verbosity 2 and above, under `Observations:`, as `<observation> was observed in <n> trace(s)`
+- `quint run` and `quint verify` name the violated invariant even when they check only one
+- The TypeScript simulator evaluates observations in the initial state too, as the Rust simulator does
+- The Rust backend no longer enumerates intervals, `tuples`, `powerset` and `setOfMaps` into a set when it only needs to iterate over them (`fold`, `exists`, `forall`, `map`, `filter`, `mapBy`, `flatten`, `setToMap`, `getOnlyElement`, and the domain of `setOfMaps(...).oneOf()`). `exists` and `forall` stop at the first match without building the set, so e.g. `1.to(30).powerset().exists(s => ...)` no longer runs out of memory
+- The Rust backend now iterates intervals in ascending order, e.g. `0.to(9).fold([], (acc, e) => acc.append(e))` returns `[0, 1, ..., 9]`. The order of `fold` over sets remains unspecified
+- With the Rust backend, a `--seed` from a previous version can produce a different trace in this version for specs that pick from `setOfMaps` with `oneOf`.
+
+### Deprecated
+
+- `--witnesses` for `quint run`. An `observation` definition is counted without a flag, and a trace that reaches an observation is shown with `--observation`
+
+### Removed
+### Fixed
+
+- A runtime error in an expression given on the command line, such as `--invariant`, is printed without the message "Something unexpected happened during error reconstruction"
+- An expression given with `--invariant`, `--invariants`, `--observation` or `--witnesses` that does not resolve is reported with the flag that gives it. An error in one expression is no longer reported again for a later expression that resolves
 - `quint typecheck` reports an arity error when a parameterized type is used with no arguments (for example `o: Option` instead of `o: Option[a]`), instead of crashing with an internal unification error (#2006)
 - A doc comment placed at the end of a module, immediately before the closing `}`, is now accepted and ignored. Previously it failed to parse and hid other errors in the file (#2013)
+- The REPL no longer fails with `readline was closed` on Node.js 24 when its input is piped, e.g. `echo "1 + 1" | quint`
 - `quint test` exits with an error when no definitions match. Previously, a run that selected nothing (including `quint test FILE` with no names ending in `Test`, the default filter) printed only the module name and exited 0. With `--out`, that diagnostic is included in the JSON `errors` array (#2056)
 - Fixed `flatten` in the Rust evaluator silently returning an empty set for infinite inner sets, e.g. `Set(Int).flatten()`. It now reports `QNT501`
 - Fixed the Rust backend treating equal values as different: sets with different representations as set elements and map keys (e.g. `Set(1.to(3), Set(1, 2, 3)).size()` returned 2 and `Map(2.to(4) -> 1).get(Set(2, 3, 4))` failed), maps with keys added in a different order as set elements, and empty `tuples` and `setOfMaps` built from different sets (e.g. `tuples(Set(), Set(1)) == tuples(Set(2), Set())` returned `false`). Map keys are no longer normalized, which speeds up map operations (#1633)

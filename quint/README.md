@@ -48,6 +48,17 @@ p2p protocols. Quint combines the robust theoretical basis of the [Temporal
 Logic of Actions (TLA)][TLA] with state-of-the-art type checking and
 development tooling.
 
+With Quint, you can find bugs in your design before writing code, prove
+properties of your system, and test your implementation against its specification.
+[Quint agent skills](#quint-agent-skills) help coding agents write specifications
+and verify them.
+
+> [!TIP]
+> Try [Quint Studio](https://studio.quint.sh/) to write Quint specs from your code.
+> Studio helps you get started with Quint, modeling the components of your codebase that you care about the most,
+> and reproducing any misbehavior it finds against code with tests.
+> It's now on open beta, free to use, and available for macOS and Linux.
+
 ### Installation
 
 The quickest way to install Quint is using npm.
@@ -59,6 +70,17 @@ Install [node/npm](https://nodejs.org/en/download/package-manager) if you don't 
  ```
 
 For alternative installation methods or advanced setup, see the full [Getting Started](https://quint.sh/docs/getting-started) guide.
+
+### Quint agent skill
+
+The Quint skill helps coding agents write and verify models, find bugs, and build model-based tests.
+Install it with [GitHub CLI](https://cli.github.com) v2.90.0 or later.
+
+```sh
+gh skill install quint-co/quint quint --pin main
+```
+
+The [skill installation guide](https://github.com/quint-co/quint/tree/main/skills) covers manual installation and the Claude Code plugin.
 
 ### Example code in Quint
 
@@ -152,8 +174,17 @@ to see how we can fix this problem and formally verify the result.
   <dt>A <strong>simulator</strong></dt>
   <dd>enabling tests, trace generation, and exploration of your system</dd>
 
-  <dt><strong>A symbolic model checker</strong></dt>
-  <dd>to verify your specifications via <a href="https://github.com/apalache-mc/apalache">Apalache</a></dd>
+  <dt><strong>Model-based testing</strong></dt>
+  <dd>to replay traces from your specification against your Rust implementation with <a href="https://github.com/quint-co/quint-connect">Quint Connect</a></dd>
+
+  <dt><strong>Symbolic model checking</strong></dt>
+  <dd>with <a href="https://github.com/apalache-mc/apalache">Apalache</a> and <a href="https://github.com/verse-lab/veil">Veil</a></dd>
+
+  <dt><strong>Explicit-state model checking</strong></dt>
+  <dd>with <a href="https://github.com/tlaplus/tlaplus">TLC</a> and <a href="https://github.com/verse-lab/veil">Veil</a></dd>
+
+  <dt><strong>Formal proofs</strong></dt>
+  <dd>in <a href="https://quint.sh/posts/quint-and-lean">Lean</a> through <a href="https://github.com/verse-lab/veil">Veil</a></dd>
 </dl>
 
 ### Motivation
@@ -228,14 +259,10 @@ Cosmos in 2023.
 
 ### Tools built for Quint
 
-- [Quint LLM Kit:](https://github.com/quint-co/quint-llm-kit)
-  AI agents and commands that help you generate and iterate on Quint specs.
 - [Quint Connect:](https://github.com/quint-co/quint-connect)
   Model-based testing framework for Rust. Automatically validate your implementation against your Quint spec by replaying generated test traces.
 - [Quint Trace Explorer:](https://github.com/quint-co/quint-trace-explorer)
   Terminal UI for navigating execution traces. Highlights state changes to make it easy to understand what has happened.
-- [Quint Agent Skills:](https://github.com/quint-co/quint/tree/main/skills) Language reference and modeling skills that help AI coding agents write and reason about `.qnt` specifications.
-
 
 ## Community
 
@@ -248,11 +275,12 @@ Cosmos in 2023.
 
 ## Documentation
 
-View the [Quint documentation](https://quint.sh/docs/getting-started).
-
-We aspire to have great, comprehensive documentation. At present, we have a
-good start, but still far to go. Please try what we have available and share
-with us any needs we have not yet been able to meet.
+- [Getting started](https://quint.sh/docs/getting-started)
+- [Language tutorials](https://quint.sh/docs/lessons)
+- [Language reference](https://quint.sh/docs/lang)
+- [Checking properties](https://quint.sh/docs/checking-properties)
+- [Model-based testing](https://quint.sh/docs/model-based-testing)
+- [Example specifications](https://github.com/quint-co/quint/tree/main/examples)
 
 ## On "Quint"
 

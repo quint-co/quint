@@ -7,7 +7,10 @@
  * @author Igor Konnov, Gabriela Moreira, Shon Feder, Informal Systems, 2021-2025
  */
 
-import { existsSync, readFileSync } from 'fs'
+import type { ProofCheck } from './veilProofs'
+import type { KeysInvariant } from './veilKeys'
+import type { SymbolicSummary, SynthesisSummary } from './verifyVeil'
+import { existsSync, readFileSync, writeFileSync } from 'fs'
 import * as readline from 'readline'
 import { basename, dirname, resolve } from 'path'
 import { cwd } from 'process'
@@ -37,6 +40,8 @@ import { Outcome, SimulatorOptions, showTraceStatistics } from './simulation'
 import { verbosity } from './verbosity'
 import { fileSourceResolver } from './parsing/sourceResolver'
 import { verifyWithApalacheBackend, verifyWithTlcBackend } from './verify'
+import { checksProofs, keysCheckedWith, verifyWithVeilBackend } from './verifyVeil'
+import { inferKeysInvariants } from './veilKeys'
 import { flattenModules } from './flattening/fullFlattener'
 import { AnalysisOutput, analyzeInc, analyzeModules } from './quintAnalyzer'
 import { newTraceRecorder } from './runtime/trace'
@@ -47,13 +52,17 @@ import { compileToTlaplus } from './compileToTlaplus'
 import { Evaluator } from './runtime/impl/evaluator'
 import { NameResolver } from './names/resolver'
 import { convertInit } from './ir/initToPredicate'
+import { findTlaplusNameCollisions } from './tlaplusNames'
 import { CommandWrapper } from './rust/commandWrapper'
 import {
   cliErr,
   findMainModule,
   handleMainModuleError,
+  maybePrintCheckedInvariants,
   maybePrintCounterExample,
-  maybePrintWitnesses,
+  maybePrintObservations,
+  maybePrintObserved,
+  notObservedErr,
   outputJson,
   outputTestErrors,
   outputTestResults,
@@ -64,12 +73,18 @@ import {
   writeToJson,
 } from './cliReporting'
 import {
+  apalacheInputStage,
+  declaredProperties,
   deriveVerbosity,
   getInvariants,
+  getObservations,
   guessMainModule,
   isMatchingTest,
   mkErrorMessage,
   noTestsMatchedMessage,
+  observationInvariantName,
+  propertyExpr,
+  propertyFlags,
   toExpr,
 } from './cliHelpers'
 import { fail } from 'assert'
@@ -86,6 +101,16 @@ export type stage =
   | 'outputting target'
   | 'documentation'
 
+/**
+ * One check of an inductive invariant. `invariant` is `q::inductiveInv` for the inductive invariant
+ * itself; `status` is the backend's own word, such as `proven`, `disproven` or `unknown`.
+ */
+export interface InductionCheckSummary {
+  invariant: string
+  check: string
+  status: string
+}
+
 /** The data from a ProcedureStage that may be output to --out */
 interface OutputStage {
   stage: stage
@@ -100,10 +125,47 @@ interface OutputStage {
   passed?: string[]
   failed?: string[]
   ignored?: string[]
-  // Possible results from 'run'
-  status?: 'ok' | 'violation' | 'failure' | 'error'
+  // Possible results from 'run' and 'verify'
+  status?: 'ok' | 'violation' | 'observed' | 'not observed' | 'failure' | 'error'
   trace?: QuintEx[]
   seed?: bigint
+  /** The invariants that a verification checks, which the Lean embedding (`lean/`) reads from a compiled spec. */
+  invariants?: string[]
+  /** The selected invariants violated by the reported counterexample. */
+  violated?: string[]
+  /** How many states a model checker explored when it found no violation. */
+  exploredStates?: number
+  /** With `exploredStates` from Veil's search of invariants: how many transitions it explored. */
+  exploredTransitions?: number
+  /**
+   * With `exploredStates` from Veil's search of invariants: the steps of the longest of the shortest executions
+   * that reach each state, one less than the depth that TLC reports when it runs with one worker.
+   */
+  diameter?: number
+  /** How long a verification took, in milliseconds. */
+  elapsedMs?: number
+  /** The observations that a verification reached. */
+  reached?: string[]
+  /**
+   * The checks of an inductive invariant: one per invariant and per `initializer` or action, and, for
+   * an ordinary invariant that the inductive invariant must imply, one `implication`.
+   */
+  inductionChecks?: InductionCheckSummary[]
+  /** What the proof file of `--proofs` proves of each invariant. */
+  proofs?: ProofCheck[]
+  /** What the invariant synthesizer of `--synthesize-invariant` found. */
+  synthesis?: SynthesisSummary
+  /** What the bounded check of `--symbolic` found of each invariant. */
+  symbolic?: SymbolicSummary[]
+  /** The invariants `m.keys() == S` that a check added to its own (`veilKeys.ts`), as Quint text. */
+  addedInvariants?: string[]
+  /**
+   * Lean's messages about the files of the proof of `--proofs` other than its errors, such as the output of
+   * `#check`.
+   */
+  messages?: string[]
+  /** Why a procedure failed, which stderr carries when there is no `--out`. */
+  message?: string
   /* Docstrings by definition name by module name */
   documentation?: Map<string, Map<string, DocumentationEntry>>
   errors?: ErrorMessage[]
@@ -139,6 +201,14 @@ export interface TypecheckedStage extends ParsedStage {
 
 export interface CompiledStage extends TypecheckedStage, AnalysisOutput {
   mainModule: QuintModule
+  /** The invariants that the run checks, conjoined into `q::inv` unless it checks proofs; empty when it checks none */
+  invariants: string[]
+  /** The observations that `observationInvariantName(i)` is the negation of */
+  observations: string[]
+  /** The indices in `observations` of the `--observation` names */
+  stoppingObservations: number[]
+  /** The invariants `m.keys() == S` that compilation adds to the main module for a check of Veil's SMT backend */
+  keysInvariants: KeysInvariant[]
 }
 
 export interface TestedStage extends LoadedStage {
@@ -401,8 +471,21 @@ export async function runSimulator(prev: TypecheckedStage): Promise<CLIProcedure
   // We use:
   // - 'invariantString' as the combined invariant string for the simulator to check
   // - 'individualInvariants' for reporting which specific invariants were violated
-  const [invariantString, invariantsList] = getInvariants(prev.args)
+  const [invariantString, invariantsList] = getInvariants(prev.args, declaredProperties(prev, mainName, 'invariant'))
   const individualInvariants = invariantsList.length > 0 ? invariantsList : ['true']
+
+  const { allObservations, stoppingObservations } = getObservations(
+    prev.args,
+    declaredProperties(prev, mainName, 'observation')
+  )
+  const stopping = stoppingObservations.map(i => allObservations[i])
+  if (prev.args.witnesses.length > 0) {
+    console.warn(
+      chalk.yellow(
+        'Warning: --witnesses is deprecated. Declare observation definitions in the spec, or use --observation to stop at the first trace that reaches one.'
+      )
+    )
+  }
 
   const options: SimulatorOptions = {
     init: prev.args.init,
@@ -418,21 +501,36 @@ export async function runSimulator(prev: TypecheckedStage): Promise<CLIProcedure
     numberOfTraces: prev.args.nTraces,
     onTrace: prepareOnTrace(prev.args.input, prev.args.outItf, prev.args.nTraces, prev.args.mbt),
   }
+  if (stopping.length > 0) {
+    // A run that looks for an observation writes no trace that neither reaches it nor violates an invariant
+    const writeTrace = options.onTrace!
+    options.onTrace = (index, status, ...rest) => {
+      if (status !== 'ok') {
+        writeTrace(index, status, ...rest)
+      }
+    }
+  }
 
   const recorder = newTraceRecorder(options.verbosity, options.rng, options.numberOfTraces)
 
-  const argsParsingResult = mergeInMany([
-    toExpr(prev, prev.args.init, { kind: 'action', flag: 'init' }),
-    toExpr(prev, prev.args.step, { kind: 'action', flag: 'step' }),
-    ...[invariantString, ...prev.args.witnesses].map(e => toExpr(prev, e)),
-  ])
+  // Each property is resolved on its own first, so that an error names the flag that gave it
+  const flags = propertyFlags(prev.args)
+  const argsParsingResult = mergeInMany(
+    [...invariantsList, ...allObservations].map(e => propertyExpr(prev, flags.get(e), e))
+  ).chain(() =>
+    mergeInMany([
+      toExpr(prev, prev.args.init, { kind: 'action', flag: 'init' }),
+      toExpr(prev, prev.args.step, { kind: 'action', flag: 'step' }),
+      ...[invariantString, ...allObservations].map(e => toExpr(prev, e)),
+    ])
+  )
   if (argsParsingResult.isLeft()) {
     return cliErr('Argument error', {
       ...simulator,
       errors: argsParsingResult.value.map(mkErrorMessage(new Map())),
     })
   }
-  const [init, step, invariant, ...witnesses] = argsParsingResult.value
+  const [init, step, invariant, ...observations] = argsParsingResult.value
 
   let outcome: Outcome
   if (prev.args.backend == 'rust') {
@@ -454,13 +552,14 @@ export async function runSimulator(prev: TypecheckedStage): Promise<CLIProcedure
         init,
         step,
         invariants: individualInvariantsResult.value,
-        witnesses: witnesses,
+        observations,
       },
       prev.path,
       prev.args.maxSamples,
       prev.args.maxSteps,
       prev.args.nTraces ?? 1,
       nThreads,
+      stoppingObservations,
       prev.args.seed,
       prev.args.mbt,
       options.onTrace
@@ -472,7 +571,8 @@ export async function runSimulator(prev: TypecheckedStage): Promise<CLIProcedure
       init,
       step,
       invariant,
-      witnesses,
+      observations,
+      stoppingObservations,
       prev.args.maxSamples,
       prev.args.maxSteps,
       prev.args.nTraces ?? 1,
@@ -481,6 +581,7 @@ export async function runSimulator(prev: TypecheckedStage): Promise<CLIProcedure
   }
 
   const elapsedMs = Date.now() - startMs
+  const timing = chalk.gray(`(${elapsedMs}ms at ${Math.round((1000 * outcome.samples) / elapsedMs)} traces/second).`)
 
   simulator.seed = outcome.bestTraces[0]?.seed
   const states = outcome.bestTraces[0]?.states
@@ -488,18 +589,16 @@ export async function runSimulator(prev: TypecheckedStage): Promise<CLIProcedure
   const pendingDiagnostics = outcome.bestTraces[0]?.pendingDiagnostics
   const frames = recorder.bestTraces[0]?.frame?.subframes
 
-  if (states && states.length > 0) {
+  // A run that reached none of its `--observation` names has no trace worth showing
+  const notObserved = outcome.status === 'ok' && stopping.length > 0
+  if (states && states.length > 0 && !notObserved) {
     maybePrintCounterExample(verbosityLevel, states, diagnostics, frames, prev.args.hide || [], pendingDiagnostics)
   }
 
   switch (outcome.status) {
     case 'error':
       if (verbosity.hasResults(verbosityLevel)) {
-        console.log(
-          chalk.red(`[error]`) +
-            ' Runtime error ' +
-            chalk.gray(`(${elapsedMs}ms at ${Math.round((1000 * outcome.samples) / elapsedMs)} traces/second).`)
-        )
+        console.log(chalk.red(`[error]`) + ' Runtime error ' + timing)
       }
       return cliErr('Runtime error', {
         ...simulator,
@@ -509,20 +608,54 @@ export async function runSimulator(prev: TypecheckedStage): Promise<CLIProcedure
         errors: outcome.errors.map(mkErrorMessage(prev.sourceMap)),
       })
 
-    case 'ok':
-      if (verbosity.hasResults(verbosityLevel)) {
-        console.log(
-          chalk.green('[ok]') +
-            ' No violation found ' +
-            chalk.gray(`(${elapsedMs}ms at ${Math.round((1000 * outcome.samples) / elapsedMs)} traces/second).`)
-        )
+    case 'ok': {
+      if (notObserved) {
+        const result = notObservedErr(verbosityLevel, simulator, stopping, 'No trace reached', timing)
+        maybePrintCheckedInvariants(verbosityLevel, invariantsList)
         if (verbosity.hasHints(verbosityLevel)) {
-          console.log(chalk.gray(showTraceStatistics(outcome.traceStatistics)))
           console.log(chalk.gray('You may increase --max-samples and --max-steps.'))
-          console.log(chalk.gray('Use --verbosity to produce more (or less) output.'))
+        }
+        maybePrintObservations(verbosityLevel, outcome, allObservations)
+        return result
+      }
+
+      const unobserved = allObservations.filter((_, i) => outcome.observingTraces[i] === 0)
+      if (verbosity.hasResults(verbosityLevel)) {
+        if (unobserved.length > 0) {
+          console.log(
+            chalk.yellow('[warning]') +
+              ' No violation found, but no trace reached ' +
+              unobserved.map(o => chalk.yellow(o)).join(', ') +
+              ' ' +
+              timing
+          )
+        } else {
+          console.log(chalk.green('[ok]') + ' No violation found ' + timing)
         }
       }
-      maybePrintWitnesses(verbosityLevel, outcome, prev.args.witnesses)
+      maybePrintCheckedInvariants(verbosityLevel, invariantsList)
+      if (verbosity.hasHints(verbosityLevel)) {
+        console.log(chalk.gray(showTraceStatistics(outcome.traceStatistics)))
+        console.log(chalk.gray('You may increase --max-samples and --max-steps.'))
+        console.log(chalk.gray('Use --verbosity to produce more (or less) output.'))
+      }
+      maybePrintObservations(verbosityLevel, outcome, allObservations)
+
+      return right({
+        ...simulator,
+        status: outcome.status,
+        trace: states,
+      })
+    }
+
+    case 'observed':
+      maybePrintObserved(
+        verbosityLevel,
+        outcome.stoppedByObservations.map(i => allObservations[i]),
+        timing
+      )
+      maybePrintCheckedInvariants(verbosityLevel, invariantsList)
+      maybePrintObservations(verbosityLevel, outcome, allObservations)
 
       return right({
         ...simulator,
@@ -532,18 +665,13 @@ export async function runSimulator(prev: TypecheckedStage): Promise<CLIProcedure
 
     case 'violation':
       if (verbosity.hasResults(verbosityLevel)) {
-        console.log(
-          chalk.red(`[violation]`) +
-            ' Found an issue ' +
-            chalk.gray(`(${elapsedMs}ms at ${Math.round((1000 * outcome.samples) / elapsedMs)} traces/second).`)
-        )
+        console.log(chalk.red(`[violation]`) + ' Found an issue ' + timing)
 
         // Use Rust-provided violated invariants if available, otherwise fall back to TS evaluation
-        // Only print individual violations when there are multiple invariants
-        if (prev.args.backend === 'rust' && outcome.violatedInvariants.length > 0 && individualInvariants.length > 1) {
-          printViolatedInvariantsByIndex(outcome.violatedInvariants, individualInvariants)
+        if (prev.args.backend === 'rust' && outcome.violatedInvariants.length > 0) {
+          printViolatedInvariantsByIndex(outcome.violatedInvariants, invariantsList)
         } else {
-          printViolatedInvariants(states[states.length - 1], individualInvariants, prev)
+          printViolatedInvariants(states[states.length - 1], invariantsList, prev)
         }
       }
 
@@ -551,7 +679,7 @@ export async function runSimulator(prev: TypecheckedStage): Promise<CLIProcedure
         console.log(chalk.gray('Use --verbosity=3 to show executions.'))
       }
 
-      maybePrintWitnesses(verbosityLevel, outcome, prev.args.witnesses)
+      maybePrintObservations(verbosityLevel, outcome, allObservations)
 
       return cliErr('Invariant violated', {
         ...simulator,
@@ -601,10 +729,39 @@ export async function compile(typechecked: TypecheckedStage): Promise<CLIProcedu
     extraDefsAsText.push(`action q::${flag} = ${name}`)
   }
 
-  const [invariantString, invariantsList] = getInvariants(typechecked.args)
-  if (invariantsList.length > 0) {
+  const [invariantString, invariantsList] = getInvariants(
+    typechecked.args,
+    declaredProperties(typechecked, mainName, 'invariant')
+  )
+  // A check of proofs states each invariant itself, and the spec that it loads is the same whichever ones it checks.
+  if (invariantsList.length > 0 && !checksProofs(args)) {
     extraDefsAsText.push(`val q::inv = and(${invariantString})`)
   }
+
+  // The declared observations are compiled only to be searched for, which `verify` does with `--search-observations`
+  const { allObservations, stoppingObservations } = getObservations(
+    typechecked.args,
+    args.searchObservations ? declaredProperties(typechecked, mainName, 'observation') : []
+  )
+
+  // Each property is resolved on its own first, so that an error names the flag that gave it. An `--invariant` may
+  // list several invariants separated by commas, which `and` takes as arguments.
+  const flags = propertyFlags(args)
+  const propertiesResult = mergeInMany([
+    ...invariantsList.map(e => propertyExpr(typechecked, flags.get(e), `and(${e})`)),
+    ...allObservations.map(e => propertyExpr(typechecked, flags.get(e), e)),
+  ])
+  if (propertiesResult.isLeft()) {
+    return cliErr('Argument error', {
+      ...typechecked,
+      errors: propertiesResult.value.map(mkErrorMessage(new Map())),
+    })
+  }
+
+  allObservations.forEach((observation, i) => {
+    extraDefsAsText.push(`val ${observationInvariantName(i)} = not(${observation})`)
+  })
+  const properties = { invariants: invariantsList, observations: allObservations, stoppingObservations }
 
   if (args.inductiveInvariant) {
     extraDefsAsText.push(`val q::inductiveInv = ${args.inductiveInvariant}`)
@@ -612,6 +769,16 @@ export async function compile(typechecked: TypecheckedStage): Promise<CLIProcedu
 
   if (args.temporal) {
     extraDefsAsText.push(`temporal q::temporalProps = and(${args.temporal})`)
+  }
+
+  const checked = keysCheckedWith(args, invariantsList)
+  const keysInvariants = checked === undefined ? [] : inferKeysInvariants(typechecked, args.init, args.step, checked)
+  keysInvariants.forEach(k => extraDefsAsText.push(`val ${k.name} = ${k.text}`))
+  // The initializer of the phase that checks the ordinary invariants, which the inductive invariant must imply.
+  if (args.inductiveInvariant && keysInvariants.length > 0) {
+    extraDefsAsText.push(
+      `val q::inductiveInvWithKeys = and(q::inductiveInv, ${keysInvariants.map(k => k.name).join(', ')})`
+    )
   }
 
   const extraDefs = extraDefsAsText.map(d => parseDefOrThrow(d, typechecked.idGen, new Map()))
@@ -630,13 +797,16 @@ export async function compile(typechecked: TypecheckedStage): Promise<CLIProcedu
   analyzeInc(typechecked, typechecked.table, extraDefs)
 
   // CANNOT be `if (!args.flatten)`, we need to make sure it's a boolean value
-  if (args.flatten === false) {
+  // Also skip flattening for the veil backend: it uses the lookup table directly and doesn't need a flat module.
+  if (args.flatten === false || args.backend === 'veil') {
     if (args.target === 'tlaplus') {
       console.warn(chalk.yellow('Warning: flattening is required for TLA+ output, ignoring --flatten=false option.'))
     } else {
       // Early return with the original (unflattened) module and its fields
       return right({
         ...typechecked,
+        ...properties,
+        keysInvariants,
         mainModule: main,
         main: mainName,
         stage: 'compiling',
@@ -659,6 +829,8 @@ export async function compile(typechecked: TypecheckedStage): Promise<CLIProcedu
   return right({
     ...typechecked,
     ...flattenedAnalysis,
+    ...properties,
+    keysInvariants,
     mainModule: flatMain,
     table: flattenedTable,
     main: mainName,
@@ -667,7 +839,7 @@ export async function compile(typechecked: TypecheckedStage): Promise<CLIProcedu
 }
 
 /**
- * Verify a spec via a model checker(Apalache or TLC).
+ * Verify a spec via a model checker (Apalache, TLC or Veil).
  *
  * @param prev the procedure stage produced by `typecheck`
  */
@@ -675,8 +847,26 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
   const verifying: TracingStage = { ...prev, stage: 'verifying' as stage }
   const verbosityLevel = deriveVerbosity(prev.args)
 
+  const veilOnly = prev.args.trustSmt
+    ? '--trust-smt'
+    : prev.args.synthesizeInvariant !== undefined
+    ? '--synthesize-invariant'
+    : prev.args.symbolic
+    ? '--symbolic'
+    : prev.args.proofs !== undefined
+    ? '--proofs'
+    : prev.args.stateConstraints && prev.args.stateConstraints.length > 0
+    ? '--state-constraints'
+    : prev.args.mbt
+    ? '--mbt'
+    : undefined
+  if (veilOnly !== undefined && prev.args.backend !== 'veil') {
+    const scope = veilOnly === '--trust-smt' ? 'a Veil proof check' : '--backend veil'
+    return cliErr(`${veilOnly} applies only to ${scope}`, { ...verifying, errors: [] })
+  }
+
   // Warn when using temporal properties with Apalache, which has only experimental support
-  if (prev.args.temporal && prev.args.backend !== 'tlc') {
+  if (prev.args.temporal && prev.args.backend !== 'tlc' && prev.args.backend !== 'veil') {
     console.warn(
       chalk.yellow(
         '\n  WARNING: Apalache has experimental support for temporal properties and might give incorrect results.\n' +
@@ -697,10 +887,13 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
   if (prev.args.backend === 'tlc') {
     return verifyWithTlcBackend(prev, verifying, verbosityLevel)
   }
+  if (prev.args.backend === 'veil') {
+    return verifyWithVeilBackend(prev, verifying, verbosityLevel)
+  }
   return verifyWithApalacheBackend(prev, verifying, verbosityLevel)
 }
 
-/** output a compiled spec in the format specified in the `compiled.args.target` to stdout
+/** Output a compiled spec in the requested format to --out or stdout.
  *
  * @param compiled The result of a preceding compile stage
  */
@@ -709,6 +902,11 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
   const args = compiled.args
   const verbosityLevel = deriveVerbosity(args)
   const target = (compiled.args.target as string).toLowerCase()
+  const targetFile: string | undefined = target === 'tlaplus' ? args.out : undefined
+  if (target === 'tlaplus' && args.out !== undefined) {
+    // Reserve the target before conversion or backend execution; error stages must never write JSON there.
+    compiled = { ...compiled, args: { ...args, out: undefined } }
+  }
 
   const removeRuns = (module: QuintModule): QuintModule => {
     return { ...module, declarations: module.declarations.filter(d => d.kind !== 'def' || d.qualifier !== 'run') }
@@ -726,21 +924,36 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
     })
   }
 
-  const parsedSpecJson = outputJson({ ...compiled, modules: [main.value], table: compiled.table })
+  const outputStage = { ...compiled, modules: [main.value], table: compiled.table }
   switch (target) {
     case 'json':
-      process.stdout.write(parsedSpecJson)
-      return right(compiled)
+      if (args.out) writeOutputToJson(args.out, outputStage)
+      else await outputJson(outputStage, process.stdout)
+      // The target has already been written; outputResult must not overwrite it.
+      return right({ ...compiled, args: { ...args, out: undefined } })
     case 'tlaplus': {
+      const apalacheStage = apalacheInputStage(compiled, main.value)
+      if (apalacheStage.isLeft()) {
+        return left(apalacheStage.value)
+      }
+      const collisions = findTlaplusNameCollisions(apalacheStage.value.modules[0])
+      if (collisions.length > 0) {
+        return cliErr('Names collide in TLA+', {
+          ...compiled,
+          errors: collisions.map(mkErrorMessage(compiled.sourceMap)),
+        })
+      }
       const toTlaResult = await compileToTlaplus(
         args.serverEndpoint,
         args.apalacheVersion,
-        parsedSpecJson,
+        apalacheStage.value,
         verbosityLevel
       )
+
       return toTlaResult
         .mapRight(tla => {
-          process.stdout.write(tla) // Write out, since all went right
+          if (targetFile) writeFileSync(targetFile, tla)
+          else process.stdout.write(tla)
           return compiled
         })
         .mapLeft(err => {
@@ -756,27 +969,40 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
   }
 }
 
-/** Write the OutputStage of the procedureStage as JSON, if --out is set
- * Otherwise, report any stage errors to STDOUT
+function exitAfterFlush(code: number): void {
+  // process.exit() drops output not yet written to stdout/stderr (e.g. when piped)
+  if (process.stdout.writableLength > 0 || process.stderr.writableLength > 0) {
+    process.stdout.write('', () => {
+      process.stderr.write('', () => {
+        process.exit(code)
+      })
+    })
+  } else {
+    process.exit(code)
+  }
+}
+
+/** Write stage JSON to --out for non-TLA commands. A TLA destination is reserved for generated code.
+ * Otherwise, report stage errors to stderr.
  */
 export function outputResult(result: CLIProcedure<ProcedureStage>): void {
   result
     .map(stage => {
       const verbosityLevel = deriveVerbosity(stage.args)
-      if (stage.args.out) {
+      if (stage.args.out && String(stage.args.target ?? '').toLowerCase() !== 'tlaplus') {
         writeOutputToJson(stage.args.out, stage)
       } else if (!stage.args.outItf && stage.seed && verbosity.hasResults(verbosityLevel)) {
         const backend = stage.args.backend ?? 'typescript'
         console.log(chalk.gray(`Use --seed=0x${stage.seed.toString(16)} --backend=${backend} to reproduce.`))
       }
 
-      process.exit(0)
+      exitAfterFlush(0)
     })
     .mapLeft(({ msg, stage }) => {
       const { args, errors, sourceCode } = stage
       const verbosityLevel = deriveVerbosity(args)
-      if (args.out) {
-        writeOutputToJson(args.out, stage)
+      if (args.out && String(args.target ?? '').toLowerCase() !== 'tlaplus') {
+        writeOutputToJson(args.out, { ...stage, message: msg })
       } else {
         const finders = createFinders(sourceCode!)
         const formattedErrors = uniqWith(errors, isEqual).map(err => formatError(sourceCode, finders, err))
@@ -791,7 +1017,7 @@ export function outputResult(result: CLIProcedure<ProcedureStage>): void {
           console.error(`error: ${msg}`)
         }
       }
-      process.exit(1)
+      exitAfterFlush(1)
     })
 }
 

@@ -59,6 +59,8 @@ export type ErrorCode =
   | 'QNT015'
   /* QNT016: Duplicated field on record */
   | 'QNT016'
+  /* QNT017: 'invariant' and 'observation' definitions must be at the top level of a module */
+  | 'QNT017'
   /* QNT098: Cyclic imports */
   | 'QNT098'
   /* QNT099: Found cyclic definitions */
@@ -93,6 +95,8 @@ export type ErrorCode =
   | 'QNT408'
   /* QNT409: Init cannot be converted to TLA+ */
   | 'QNT409'
+  /* QNT410: Names collide in TLA+ */
+  | 'QNT410'
   /* QNT500: Uninitialized constant */
   | 'QNT500'
   /* QNT501: Internal compiler error */

@@ -19,11 +19,9 @@ module LamportMutex {
   assume maxClockType = maxClock.in(Nat)
 
   val Proc = 1.to(N)
-  val Clock = Nat.exclude(Set(0))
 
   /* For model checking, add ClockConstraint as a state constraint to ensure
-  a finite state space and override the definition of Clock by
-  1 .. maxClock+1 so that TLC can evaluate the definition of Message. */
+  a finite state space. */
 
   // local clock of each process
   var clock: int -> int
@@ -33,7 +31,7 @@ module LamportMutex {
   var ack: int -> Set[int]
   // set of processes in critical section
   var crit: Set[int]
-  // messages sent but not yet received
+  // network[sender][receiver] holds messages in FIFO order.
   var network: int -> (int -> List[{ mtype: str, clock: int }])
 
   // Messages used in the algorithm.
@@ -41,10 +39,9 @@ module LamportMutex {
   val AckMessage = { mtype: "ack", clock: 0 }
   val RelMessage = { mtype: "rel", clock: 0 }
 
-  val Message = Set(AckMessage, RelMessage).union(Clock.map(c => ReqMessage(c)))
-
   action Init = all {
-      clock' = Proc.mapBy(p => 0),
+      // Zero in req means no outstanding request, so timestamps start at one.
+      clock' = Proc.mapBy(p => 1),
       req' = Proc.mapBy(p => Proc.mapBy(q => 0)),
       ack' = Proc.mapBy(p => Set()),
       network' = Proc.mapBy(p => Proc.mapBy(q => List())),
@@ -58,8 +55,7 @@ module LamportMutex {
   def beats(p, q) = or {
     req.get(p).get(q) == 0,
     req.get(p).get(p) < req.get(p).get(q),
-    req.get(p).get(p) == req.get(p).get(q),
-    p < q,
+    req.get(p).get(p) == req.get(p).get(q) and p < q,
   }
 
   // Broadcast a message: send it to all processes except the sender. 
@@ -81,8 +77,8 @@ module LamportMutex {
   }
 
   // Process p receives a request from q and acknowledges it.
-  action ReceiveRequest(p,q) = all {
-    network.get(p).get(q) != List(),
+  action ReceiveRequest(p, q) = all {
+    network.get(q).get(p) != List(),
     val m = network.get(q).get(p).head()
     val c = m.clock
     all {
@@ -96,12 +92,12 @@ module LamportMutex {
     crit' = crit,
   }
 
-  // Process p receives an acknowledgement from q. 
+  // Process p receives an acknowledgement from q.
   action ReceiveAck(p, q) = all {
-    network.get(p).get(q) != List(),
-    val m = network.get(p).get(q).head() all {
+    network.get(q).get(p) != List(),
+    val m = network.get(q).get(p).head() all {
       m.mtype == "ack",
-      network' = network.setBy(p, a => a.setBy(q, b => b.tail())),
+      network' = network.setBy(q, a => a.setBy(p, b => b.tail())),
       ack' = ack.setBy(p, a => a.union(Set(q))),
     },
     clock' = clock,
@@ -112,7 +108,7 @@ module LamportMutex {
   // Process p enters the critical section.
   action Enter(p) = all {
     ack.get(p) == Proc,
-    Proc.forall(q => beats(p, q)),
+    Proc.forall(q => p == q or beats(p, q)),
     crit' = crit.union(Set(p)),
     clock' = clock,
     req' = req,
@@ -131,12 +127,12 @@ module LamportMutex {
   }
 
   // Process p receives a release notification from q.
-  action ReceiveRelease(p,q) = all {
-    network.get(p).get(q) != List(),
-    val m = network.get(p).get(q).head() all {
+  action ReceiveRelease(p, q) = all {
+    network.get(q).get(p) != List(),
+    val m = network.get(q).get(p).head() all {
       m.mtype == "rel",
       req' = req.setBy(p, r => r.set(q, 0)),
-      network' = network.setBy(p, a => a.setBy(q, b => b.tail())),
+      network' = network.setBy(q, a => a.setBy(p, b => b.tail())),
     },
     clock' = clock,
     ack' = ack,
@@ -151,28 +147,30 @@ module LamportMutex {
       Enter(p),
       Exit(p),
       nondet q = oneOf(Proc)
-      any {
-        ReceiveRequest(p,q),
-        ReceiveAck(p,q),
-        ReceiveRelease(p,q),
+      all {
+        q != p,
+        any {
+          ReceiveRequest(p, q),
+          ReceiveAck(p, q),
+          ReceiveRelease(p, q),
+        }
       }
     }
-  }  
+  }
 
   /* A state constraint that is useful for validating the specification
      using finite-state model checking. */
   val ClockConstraint = Proc.forall(p => (clock.get(p) <= maxClock))
 
-  /* No channel ever contains more than three messages. In fact, no channel
-     ever contains more than one message of the same type, as proved below.*/
+  // A channel can hold a request, an acknowledgement and a release.
   val BoundedNetwork = Proc.forall(p =>
-    Proc.forall(q => 
+    Proc.forall(q =>
       network.get(p).get(q).length() <= 3
     )
   )
 
   // The main safety property of mutual exclusion.
-  val Mutex = crit.forall(p => crit.forall(q => p == q))
+  invariant Mutex = crit.forall(p => crit.forall(q => p == q))
 }
 
 module LamportMutex_3_10 {
@@ -180,4 +178,42 @@ module LamportMutex_3_10 {
     N = 3,
     maxClock = 10
   ).*
+
+  // Both requests have timestamp 1. Process 2 must wait for process 1's release.
+  run handoffTest = Init
+    .then(Request(1))
+    .expect(req.get(1).get(1) == 1)
+    .then(Request(2))
+    .then(ReceiveRequest(2, 1))
+    .then(ReceiveRequest(1, 2))
+    .then(ReceiveRequest(3, 1))
+    .then(ReceiveRequest(3, 2))
+    .then(ReceiveAck(1, 2))
+    .then(ReceiveAck(1, 3))
+    .expect(ack.get(1) == Proc and ack.get(2) == Set(2))
+    .then(ReceiveAck(2, 1))
+    .then(ReceiveAck(2, 3))
+    .expect(beats(1, 2) and not(beats(2, 1)))
+    .then(Enter(1))
+    .expect(crit == Set(1))
+    .then(Exit(1))
+    .then(ReceiveRelease(2, 1))
+    .expect(req.get(2).get(1) == 0 and network.get(1).get(2) == List())
+    .then(Enter(2))
+    .expect(crit == Set(2) and Mutex)
+
+  // A lower process ID cannot override an earlier timestamp.
+  run earlierRequestTest = Init
+    .then(Request(2))
+    .then(ReceiveRequest(1, 2))
+    .expect(clock.get(1) == 2)
+    .then(Request(1))
+    .then(ReceiveAck(2, 1))
+    .then(ReceiveRequest(2, 1))
+    .then(ReceiveAck(1, 2))
+    .expect(beats(2, 1) and not(beats(1, 2)))
+    .then(ReceiveRequest(3, 2))
+    .then(ReceiveAck(2, 3))
+    .then(Enter(2))
+    .expect(crit == Set(2) and Mutex)
 }

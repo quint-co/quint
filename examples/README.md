@@ -50,14 +50,14 @@ listed without any additional command line arguments.
 |---------|:----------------:|:-------------------:|:-------------------:|:-------------------:|
 | [classic/distributed/Bakery/bakery.qnt](./classic/distributed/Bakery/bakery.qnt) | :white_check_mark: | :white_check_mark: | N/A[^notests] | :white_check_mark: |
 | [classic/distributed/ClockSync/clockSync6.qnt](./classic/distributed/ClockSync/clockSync6.qnt) | :white_check_mark: | :white_check_mark: | N/A[^notests] | :white_check_mark: |
-| [classic/distributed/ConsensusAlgorithm/ConsensusAlg.qnt](./classic/distributed/ConsensusAlgorithm/ConsensusAlg.qnt) | :white_check_mark: | :white_check_mark: | :white_check_mark: | :x: |
+| [classic/distributed/ConsensusAlgorithm/ConsensusAlg.qnt](./classic/distributed/ConsensusAlgorithm/ConsensusAlg.qnt) | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: |
 | [classic/distributed/ConsensusAlgorithm/KSetAgreementConsensus.qnt](./classic/distributed/ConsensusAlgorithm/KSetAgreementConsensus.qnt) | :white_check_mark: | :white_check_mark: | :white_check_mark: | :x: |
 | [classic/distributed/DiningPhilosophers/DiningPhilosophers5.qnt](./classic/distributed/DiningPhilosophers/DiningPhilosophers5.qnt) | :white_check_mark: | :white_check_mark: | N/A[^notests] | :white_check_mark: |
 | [classic/distributed/ewd426/ewd426.qnt](./classic/distributed/ewd426/ewd426.qnt) | :white_check_mark: | :white_check_mark: | N/A[^notests] | :white_check_mark: |
 | [classic/distributed/ewd426/ewd426_3.qnt](./classic/distributed/ewd426/ewd426_3.qnt) | :white_check_mark: | :white_check_mark: | N/A[^notests] | :white_check_mark: |
 | [classic/distributed/ewd426/ewd426_4.qnt](./classic/distributed/ewd426/ewd426_4.qnt) | :white_check_mark: | :white_check_mark: | N/A[^notests] | :white_check_mark: |
 | [classic/distributed/ewd840/ewd840.qnt](./classic/distributed/ewd840/ewd840.qnt) | :white_check_mark: | :white_check_mark: | N/A[^notests] | :white_check_mark: |
-| [classic/distributed/LamportMutex/LamportMutex.qnt](./classic/distributed/LamportMutex/LamportMutex.qnt) | :white_check_mark: | :white_check_mark: | N/A[^notests] | :white_check_mark: |
+| [classic/distributed/LamportMutex/LamportMutex.qnt](./classic/distributed/LamportMutex/LamportMutex.qnt) | :white_check_mark: | :white_check_mark: | :white_check_mark: | :white_check_mark: |
 | [classic/distributed/Paxos/Paxos.qnt](./classic/distributed/Paxos/Paxos.qnt) | :white_check_mark: | :white_check_mark: | N/A[^notests] | :x:<sup>https://github.com/quint-co/quint/issues/1284</sup> |
 | [classic/distributed/Paxos/Voting.qnt](./classic/distributed/Paxos/Voting.qnt) | :white_check_mark: | :white_check_mark: | N/A[^parameterized] | N/A[^nostatemachine] |
 | [classic/distributed/ReadersWriters/ReadersWriters.qnt](./classic/distributed/ReadersWriters/ReadersWriters.qnt) | :white_check_mark: | :white_check_mark: | N/A[^notests] | :white_check_mark: |

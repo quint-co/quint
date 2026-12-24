@@ -17,8 +17,9 @@ import path from 'path'
 import os from 'os'
 import chalk from 'chalk'
 import { rustEvaluatorDir } from '../config'
+import { releaseTarget } from '../download'
 
-export const QUINT_EVALUATOR_VERSION = 'v0.7.1'
+export const QUINT_EVALUATOR_VERSION = 'v0.8.0'
 
 interface GitHubRelease {
   tag_name: string
@@ -157,34 +158,15 @@ async function downloadGitHubAsset(
 }
 
 function inferAssetAndExecutableNames(platform: string, arch: string): { assetName: string; executable: string } {
-  let assetName = ''
-  let executable = 'quint_evaluator'
-
-  if (platform === 'darwin') {
-    // macOS
-    if (arch === 'arm64') {
-      assetName = 'quint_evaluator-aarch64-apple-darwin.tar.gz'
-    } else if (arch === 'x64') {
-      assetName = 'quint_evaluator-x86_64-apple-darwin.tar.gz'
-    }
-  } else if (platform === 'linux') {
-    if (arch === 'arm64') {
-      assetName = 'quint_evaluator-aarch64-unknown-linux-gnu.tar.gz'
-    } else if (arch === 'x64') {
-      assetName = 'quint_evaluator-x86_64-unknown-linux-gnu.tar.gz'
-    }
-  } else if (platform === 'win32') {
-    if (arch === 'x64') {
-      assetName = 'quint_evaluator-x86_64-pc-windows-msvc.zip'
-      executable = 'quint_evaluator.exe'
-    }
+  const target = releaseTarget(platform, arch)
+  if (target.isLeft()) {
+    throw new Error(target.value)
   }
-
-  if (!assetName) {
-    throw new Error(`Unsupported platform or architecture: ${platform} ${arch} `)
+  const { triple, archive } = target.value
+  return {
+    assetName: `quint_evaluator-${triple}${archive}`,
+    executable: platform === 'win32' ? 'quint_evaluator.exe' : 'quint_evaluator',
   }
-
-  return { assetName, executable }
 }
 
 async function exists(filePath: string): Promise<boolean> {
@@ -192,6 +174,25 @@ async function exists(filePath: string): Promise<boolean> {
   return stat(filePath)
     .then(() => true)
     .catch(() => false)
+}
+
+/**
+ * Explain how to build the evaluator `version` when it has no release on GitHub. This happens to a quint built from
+ * the main branch, which may pin an evaluator that is newer than the latest release.
+ */
+function unreleasedEvaluatorMessage(version: string): string {
+  const { executable } = inferAssetAndExecutableNames(os.platform(), os.arch())
+  const evaluatorDir = rustEvaluatorDir(version)
+  return [
+    `Rust evaluator ${version} is not released yet. A quint built from the main branch may need an evaluator that is`,
+    'newer than the latest release. Build it from your clone of the quint repository, and copy it to the folder',
+    'where quint looks for it, by running these commands from the root of the clone:',
+    '',
+    '  cd evaluator',
+    '  cargo build --release',
+    `  mkdir -p ${evaluatorDir}`,
+    `  cp target/release/${executable} ${evaluatorDir}/`,
+  ].join('\n')
 }
 
 class GitHubClient {
@@ -207,7 +208,7 @@ class GitHubClient {
 
     const response = await fetch(url, options)
     if (!response.ok) {
-      throw new Error(`Failed to fetch from GitHub: ${response.statusText}`)
+      throw Object.assign(new Error(`Failed to fetch from GitHub: ${response.statusText}`), { status: response.status })
     }
 
     return response
@@ -220,7 +221,10 @@ class GitHubClient {
     try {
       const response = await this.fetch(url, 'application/vnd.github.v3+json')
       return (await response.json()) as GitHubRelease
-    } catch (err) {
+    } catch (err: any) {
+      if (err.status === 404) {
+        throw new Error(unreleasedEvaluatorMessage(version))
+      }
       throw new Error(`Release ${version} not found: ${err}`)
     }
   }

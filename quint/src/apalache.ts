@@ -22,9 +22,7 @@ import path from 'path'
 import fs from 'fs'
 // TODO: used by GitHub api approach: https://github.com/informalsystems/quint/issues/1124
 // import semver from 'semver'
-import { pipeline } from 'stream/promises'
 import child_process, { ChildProcess, StdioOptions } from 'child_process'
-import * as tar from 'tar'
 import * as grpc from '@grpc/grpc-js'
 import * as proto from '@grpc/proto-loader'
 import * as protobufDescriptor from 'protobufjs/ext/descriptor'
@@ -38,6 +36,7 @@ import { debugLog, verbosity } from './verbosity'
 import type { Buffer } from 'buffer'
 import type { PackageDefinition as ProtoPackageDefinition } from '@grpc/proto-loader'
 import { apalacheDistDir } from './config'
+import { downloadAndUnpack } from './download'
 
 /**
  * A server endpoint for establishing a connection with the Apalache server.
@@ -109,8 +108,8 @@ export const DEFAULT_APALACHE_VERSION_TAG = '0.62.4'
 // TODO: used by GitHub api approach: https://github.com/informalsystems/quint/issues/1124
 // const APALACHE_TGZ = 'apalache.tgz'
 
-// The structure used to report errors
-type ApalacheError = {
+// How Apalache and the Veil backend report errors
+export type ApalacheError = {
   explanation: string
   errors: ErrorMessage[]
   traces?: ItfTrace[]
@@ -192,15 +191,37 @@ function handleRpcError(error: any): ApalacheResult<any> {
   return err(error.details ?? error.message ?? error)
 }
 
+/**
+ * Build a string sent to Apalache, or explain why the spec is too large for it.
+ *
+ * Apalache's server receives the spec as text inside one string, and refuses a source that is a path to a file
+ * (see `RemoteConfigValidator` in Apalache). V8 limits a string to about 2^29 characters, so the JSON of a very
+ * large spec cannot be sent at all.
+ */
+export function stringForApalache(build: () => string): ApalacheResult<string> {
+  try {
+    return right(build())
+  } catch (e) {
+    if (e instanceof RangeError && e.message.includes('Invalid string length')) {
+      return err(
+        'the spec is too large to be sent to Apalache: its JSON representation is longer than the longest string ' +
+          'that JavaScript supports'
+      )
+    }
+    throw e
+  }
+}
+
 // Construct the Apalache interface around the cmdExecutor
 function apalache(cmdExecutor: AsyncCmdExecutor): Apalache {
-  const check = async (c: ApalacheConfig): Promise<ApalacheResult<void>> => {
-    return cmdExecutor.run({ cmd: 'CHECK', config: JSON.stringify(c) }).then(handleResponse, handleRpcError)
-  }
+  const run = (cmd: string, c: ApalacheConfig): Promise<ApalacheResult<any>> =>
+    stringForApalache(() => JSON.stringify(c)).asyncChain(config =>
+      cmdExecutor.run({ cmd, config }).then(handleResponse, handleRpcError)
+    )
 
-  const tla = async (c: ApalacheConfig): Promise<ApalacheResult<string>> => {
-    return cmdExecutor.run({ cmd: 'TLA', config: JSON.stringify(c) }).then(handleResponse, handleRpcError)
-  }
+  const check = async (c: ApalacheConfig): Promise<ApalacheResult<void>> => run('CHECK', c)
+
+  const tla = async (c: ApalacheConfig): Promise<ApalacheResult<string>> => run('TLA', c)
 
   return { check, tla }
 }
@@ -391,37 +412,8 @@ async function tryConnect(serverEndpoint: ServerEndpoint, retry: boolean = false
 
 async function downloadAndUnpackApalache(apalacheVersion: string): Promise<ApalacheResult<null>> {
   const url = `https://github.com/apalache-mc/apalache/releases/download/v${apalacheVersion}/apalache.tgz`
-  const distDir = apalacheDistDir(apalacheVersion)
-  // Unpack into a temporary directory and then move it into place, so that other quint processes (e.g., running
-  // in parallel) never see a partially unpacked distribution, which would make them fail to load Apalache or TLC.
-  const tmpDir = fs.mkdtempSync(path.join(distDir, 'download-'))
-  try {
-    let res: Response
-    try {
-      res = await fetch(url)
-    } catch (error) {
-      return err(`Error fetching ${url}: ${error}`)
-    }
-
-    try {
-      await pipeline(res.body!, tar.extract({ cwd: tmpDir, strict: true }))
-    } catch (error) {
-      return err(`Error unpacking .tgz: ${error}`)
-    }
-
-    try {
-      fs.renameSync(path.join(tmpDir, 'apalache'), path.join(distDir, 'apalache'))
-    } catch (error) {
-      // Another process may have moved its complete distribution into place in the meantime, then we use that one
-      if (!fs.existsSync(path.join(distDir, 'apalache'))) {
-        return err(`Error installing the Apalache distribution in ${distDir}: ${error}`)
-      }
-    }
-
-    return right(null)
-  } finally {
-    fs.rmSync(tmpDir, { recursive: true, force: true })
-  }
+  const res = await downloadAndUnpack(url, apalacheDistDir(apalacheVersion), 'apalache')
+  return res.isLeft() ? err(res.value) : right(null)
 }
 
 /**
