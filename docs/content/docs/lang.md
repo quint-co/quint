@@ -2,7 +2,7 @@
 
 This document presents language constructs in the same order as the [summary of
 TLA+](https://lamport.azurewebsites.net/tla/summary.pdf). Although we keep it
-up-to-date, this document originated Quint and precedes it's implementation. It
+up-to-date, this document originated Quint and precedes its implementation. It
 includes a lot of references to TLA+, the language which served as the basis of
 quint, semantically.
 
