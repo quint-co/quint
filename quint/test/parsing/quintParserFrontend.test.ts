@@ -240,6 +240,51 @@ module test {
     )
   })
 
+  it('attaches the doc comment of a sum type to the type, not to its variants', () => {
+    const code = `module test {
+  /// doc of T
+  type T = A | B(int)
+  val z = 3
+}
+`
+    const result = parsePhase1fromText(newIdGenerator(), code, defaultSourceName)
+    assert.deepEqual(result.errors, [])
+    assert.deepEqual(
+      result.modules[0].declarations.map(decl => (isDef(decl) ? [decl.name, decl.doc] : decl.kind)),
+      [
+        ['T', 'doc of T'],
+        ['A', undefined],
+        ['B', undefined],
+        ['z', undefined],
+      ]
+    )
+  })
+
+  it('attaches the doc comment of a destructuring val to each name it binds', () => {
+    const code = `module test {
+  /// doc of the pair
+  val (a, _, b) = (1, 2, 3)
+
+  /// doc of the record
+  val { f } = { f: 1, g: 2 }
+}
+`
+    const result = parsePhase1fromText(newIdGenerator(), code, defaultSourceName)
+    assert.deepEqual(result.errors, [])
+    assert.deepEqual(
+      result.modules[0].declarations.map(decl =>
+        isDef(decl) ? [decl.name.startsWith('quintDestructTemp') ? 'temp' : decl.name, decl.doc] : decl.kind
+      ),
+      [
+        ['temp', undefined],
+        ['a', 'doc of the pair'],
+        ['b', 'doc of the pair'],
+        ['temp', undefined],
+        ['f', 'doc of the record'],
+      ]
+    )
+  })
+
   it('parses SuperSpec', () => {
     const result = parsePhase1fromText(
       newIdGenerator(),
