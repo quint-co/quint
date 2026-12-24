@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- `quint verify` with the Apalache backend no longer exits 0 with no output when reporting a counterexample throws. The error is printed to stderr and the process exits non-zero. Values Apalache cannot serialize (`#unserializable`, such as a set of maps) are printed as `<unserializable: ...>` with Apalache's raw text, so the violation itself is reported (#2074)
+
 ### Security
 
 ## v0.35.1 -- 2026-12-23
