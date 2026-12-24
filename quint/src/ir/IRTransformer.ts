@@ -17,7 +17,6 @@ import * as ir from './quintIr'
 import * as t from './quintTypes'
 import { unreachable } from '../util'
 import { LookupDefinition } from '../names/base'
-import cloneDeep from 'lodash.clonedeep'
 
 export class IRTransformer {
   enterModule?: (module: ir.QuintModule) => ir.QuintModule
@@ -112,7 +111,7 @@ export class IRTransformer {
  * @returns the transformed Quint module
  */
 export function transformModule(transformer: IRTransformer, quintModule: ir.QuintModule): ir.QuintModule {
-  let newModule = cloneDeep(quintModule)
+  let newModule = { ...quintModule }
 
   if (transformer.enterModule) {
     newModule = transformer.enterModule(newModule)
@@ -318,7 +317,7 @@ export function transformLookupDefinition(transformer: IRTransformer, lud: Looku
  * @returns the transformed Quint definition
  */
 export function transformDeclaration(transformer: IRTransformer, decl: ir.QuintDeclaration): ir.QuintDeclaration {
-  let newDecl = cloneDeep(decl)
+  let newDecl = { ...decl }
   if (transformer.enterDecl) {
     newDecl = transformer.enterDecl(newDecl)
   }
@@ -328,7 +327,7 @@ export function transformDeclaration(transformer: IRTransformer, decl: ir.QuintD
       if (transformer.enterInstance) {
         newDecl = transformer.enterInstance(newDecl)
       }
-      newDecl.overrides = newDecl.overrides.map(([i, e]) => [i, transformExpression(transformer, e)])
+      newDecl.overrides = newDecl.overrides.map(([i, e]) => [{ ...i }, transformExpression(transformer, e)])
       if (transformer.exitInstance) {
         newDecl = transformer.exitInstance(newDecl)
       }
@@ -376,7 +375,7 @@ export function transformDeclaration(transformer: IRTransformer, decl: ir.QuintD
  * @returns the transformed Quint definition
  */
 export function transformDefinition(transformer: IRTransformer, def: ir.QuintDef): ir.QuintDef {
-  let newDef = cloneDeep(def)
+  let newDef = { ...def }
   if (transformer.enterDef) {
     newDef = transformer.enterDef(newDef)
   }
@@ -417,6 +416,9 @@ export function transformDefinition(transformer: IRTransformer, def: ir.QuintDef
       if (transformer.enterTypeDef) {
         newDef = transformer.enterTypeDef(newDef)
       }
+      if (newDef.params) {
+        newDef.params = [...newDef.params]
+      }
       if (transformer.exitTypeDef) {
         newDef = transformer.exitTypeDef(newDef)
       }
@@ -451,7 +453,7 @@ export function transformDefinition(transformer: IRTransformer, def: ir.QuintDef
  * @returns the transformed Quint expression
  */
 function transformExpression(transformer: IRTransformer, expr: ir.QuintEx): ir.QuintEx {
-  let newExpr = cloneDeep(expr)
+  let newExpr = { ...expr }
   if (transformer.enterExpr) {
     newExpr = transformer.enterExpr(newExpr)
   }
@@ -492,7 +494,7 @@ function transformExpression(transformer: IRTransformer, expr: ir.QuintEx): ir.Q
       }
 
       newExpr.params = newExpr.params.map(p =>
-        p.typeAnnotation ? { ...p, typeAnnotation: transformType(transformer, p.typeAnnotation) } : p
+        p.typeAnnotation ? { ...p, typeAnnotation: transformType(transformer, p.typeAnnotation) } : { ...p }
       )
       newExpr.expr = transformExpression(transformer, newExpr.expr)
 

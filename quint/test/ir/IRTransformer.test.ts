@@ -187,3 +187,68 @@ describe('enterConcreteRow', () => {
     assert.deepEqual(moduleToString(result), moduleToString(expectedModule))
   })
 })
+
+describe('transformModule', () => {
+  it('leaves the module it is given unchanged, at every depth', () => {
+    class TestTransformer implements IRTransformer {
+      exitLiteral(expr: Extract<QuintEx, { kind: 'bool' | 'int' | 'str' }>) {
+        return { kind: 'int' as const, value: 99n, id: expr.id }
+      }
+      exitDef(def: QuintDef): QuintDef {
+        return { ...def, name: `${def.name}_t` }
+      }
+    }
+
+    const input = buildModuleWithDecls([
+      'var a: int',
+      'const B: int',
+      'type MY_TYPE = int',
+      'type Box[a] = Set[a]',
+      'assume _ = N > 1',
+      'import M.*',
+      'import A(x = "rainbow") as A1',
+      'val f = S.filter(x => x + 1)',
+      'def l = val x = false { x }',
+    ])
+    const before = cloneDeep(input)
+
+    const result = transformModule(new TestTransformer(), input)
+
+    const expectedModule = buildModuleWithDecls([
+      'var a_t: int',
+      'const B_t: int',
+      'type MY_TYPE_t = int',
+      'type Box_t[a] = Set[a]',
+      'assume __t = N > 99',
+      'import M.*',
+      'import A(x = 99) as A1',
+      'val f_t = S.filter(x => x + 99)',
+      'def l_t = val x_t = 99 { x }',
+    ])
+
+    assert.deepEqual(input, before)
+    assert.deepEqual(moduleToString(result), moduleToString(expectedModule))
+
+    // Ensure nested mutable containers are not aliased with the input
+    const inTypedef = input.declarations[3]
+    const outTypedef = result.declarations[3]
+    assert(inTypedef.kind === 'typedef' && outTypedef.kind === 'typedef')
+    assert.deepEqual(inTypedef.params, ['a'])
+    assert.deepEqual(outTypedef.params, ['a'])
+    assert.notStrictEqual(outTypedef.params, inTypedef.params)
+
+    const inInst = input.declarations[6]
+    const outInst = result.declarations[6]
+    assert(inInst.kind === 'instance' && outInst.kind === 'instance')
+    assert.notStrictEqual(outInst.overrides[0][0], inInst.overrides[0][0])
+
+    const inVal = input.declarations[7]
+    const outVal = result.declarations[7]
+    assert(inVal.kind === 'def' && outVal.kind === 'def')
+    assert(inVal.expr.kind === 'app' && outVal.expr.kind === 'app')
+    const inLam = inVal.expr.args[1]
+    const outLam = outVal.expr.args[1]
+    assert(inLam.kind === 'lambda' && outLam.kind === 'lambda')
+    assert.notStrictEqual(outLam.params[0], inLam.params[0])
+  })
+})
