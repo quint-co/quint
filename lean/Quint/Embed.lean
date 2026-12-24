@@ -1733,22 +1733,41 @@ def emitInit (bodies : Array (Array (TSyntax ``Lean.Parser.Term.doSeqItem))) : M
 
 /-- The name of the Veil action of each branch of each alternative `(n, brs)` of `step`: the user actions
 the branch runs through, numbered when that does not tell two branches of `n` apart, else `n`, numbered
-when it has several. A name that two alternatives would both give starts with `n`, as `Issue_take` and
-`Serve_take` do for `any { Issue, Serve }` when both call `take`. -/
+when it has several. A name of user actions starts with `n` when another alternative runs through the same user
+actions or gives that name too, as `Issue_take` and `Serve_take` do for `any { Issue, Serve }` when both call
+`take`, and `Issue_take` does for `any { take, Issue }` when `Issue` calls `take`. A name still shared is refused. -/
 def branchNames (alts : List (String × List Branch)) : M (List (List Ident)) := do
   let called ← alts.mapM fun (_, brs) => brs.mapM fun br => do
     let called ← br.filterMap (·.through) |>.mapM fieldName
     pure (if called.isEmpty then none else some ("_".intercalate (called.map (·.replace "::" "_"))))
-  let shared (i : Nat) (name : String) : Bool :=
-    called.zipIdx.any fun (names, j) => j != i && names.contains (some name)
-  (alts.zip called).zipIdx.mapM fun (((n, brs), called), i) => do
-    let base ← field n
-    let prefixed ← fieldName n
-    let names := called.map (·.map fun c => if shared i c then s!"{prefixed}_{c}" else c)
-    pure <| names.zipIdx.map fun (name, k) => match name with
-      | some c => if (names.filter (· == some c)).length == 1 then mkIdent (Name.mkSimple c)
-        else mkIdent (Name.mkSimple s!"{c}_{k}")
-      | none => if brs.length == 1 then base else mkIdent (base.getId.appendAfter s!"_{k}")
+  let own ← alts.mapM fun (n, _) => fieldName n
+  -- The names, where the user actions `c` of the alternative `i` start with its name for each `(i, c)` of `prefixed`.
+  let namesWith (prefixed : List (Nat × String)) : List (List String) :=
+    (own.zip called).zipIdx.map fun ((n, called), i) =>
+      let names := called.map (·.map fun c => if prefixed.contains (i, c) then s!"{n}_{c}" else c)
+      names.zipIdx.map fun (name, k) => match name with
+        | some c => if (names.filter (· == some c)).length == 1 then c else s!"{c}_{k}"
+        | none => if called.length == 1 then n else s!"{n}_{k}"
+  let mut prefixed := called.zipIdx.flatMap fun (names, i) => names.filterMap fun
+    | some c => if called.zipIdx.any (fun (other, j) => j != i && other.contains (some c)) then some (i, c) else none
+    | none => none
+  -- A prefix can make a name another alternative gives, as `Issue_take` for `Serve` when it calls `Issue`, so this
+  -- repeats until none is left. Each round adds a pair to `prefixed`, of which there are at most as many as branches.
+  for _ in [0:called.foldl (· + ·.length) 0] do
+    let names := namesWith prefixed
+    let clashing := ((called.zip names).zipIdx.flatMap fun ((calls, ns), i) => (calls.zip ns).filterMap fun
+      | (some c, name) =>
+        if !prefixed.contains (i, c) && names.zipIdx.any (fun (other, j) => j != i && other.contains name) then
+          some (i, c)
+        else none
+      | (none, _) => none).eraseDups
+    if clashing.isEmpty then break
+    prefixed := prefixed ++ clashing
+  let names := namesWith prefixed
+  let all := names.flatten
+  if let some name := all.find? fun name => (all.filter (· == name)).length > 1 then
+    unsupported s!"a step that gives two of its branches the Veil action name {name}"
+  pure (names.map (·.map fun name => mkIdent (Name.mkSimple name)))
 
 /-- The entry of the definition `n` of an entry point, which the simulator records when it is an action of
 the spec: `q::init` and `q::step` are not. -/
