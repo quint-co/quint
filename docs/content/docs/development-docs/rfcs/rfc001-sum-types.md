@@ -384,7 +384,7 @@ via injection are the simplest of the two pairs of rules.
 
     In our current system, typechecking the projection of a value out of
     a record
-    [implements](https://github.com/informalsystems/quint/blob/main/quint/src/types/specialConstraints.ts)
+    [implements](https://github.com/quint-co/quint/blob/main/quint/src/types/specialConstraints.ts)
     the following rule
 
     $$
@@ -396,7 +396,7 @@ via injection are the simplest of the two pairs of rules.
     where
 
     - we use the judgement syntax established in
-      [ADR5](https://github.com/informalsystems/quint/tree/main/doc/adr005-type-system.md),
+      [ADR5](https://github.com/quint-co/quint/tree/main/doc/adr005-type-system.md),
       in which $\Gamma \vdash e : (t, c)$ means that, in the typing
       context $\Gamma$, expression $e$ can be derived with type $t$
       under constraints $c$,
@@ -1088,19 +1088,19 @@ alternatives follows
 ## High-level implementation plan
 
 Add parsing and extension of the IR for the syntax  
-<https://github.com/informalsystems/quint/pull/1092>
+<https://github.com/quint-co/quint/pull/1092>
 
 Add generation of constructor operators  
-<https://github.com/informalsystems/quint/pull/1093>
+<https://github.com/quint-co/quint/pull/1093>
 
 Add rules for type checking  
-<https://github.com/informalsystems/quint/issues/244>
+<https://github.com/quint-co/quint/issues/244>
 
 Add support in the simulator  
-<https://github.com/informalsystems/quint/issues/1033>
+<https://github.com/quint-co/quint/issues/1033>
 
 Add support for converting to Apalache  
-<https://github.com/informalsystems/quint/issues/1034>
+<https://github.com/quint-co/quint/issues/1034>
 
 ## Additional consideration
 
@@ -1116,7 +1116,7 @@ to the Apalache IR.
 
 If we want to gain the most value from the addition of sum types we
 should allow users to define parametric types such as `Option` and
-`Either`. See <https://github.com/informalsystems/quint/issues/1073> .
+`Either`. See <https://github.com/quint-co/quint/issues/1073> .
 
 ### Drop the exotic operators
 
@@ -1180,9 +1180,9 @@ b :: S -> String
         contributed to several bugs, including at least the ones
         discussed here:
 
-        - <https://github.com/informalsystems/quint/issues/169>
-        - <https://github.com/informalsystems/quint/issues/816>
-        - <https://github.com/informalsystems/quint/issues/1081>
+        - <https://github.com/quint-co/quint/issues/169>
+        - <https://github.com/quint-co/quint/issues/816>
+        - <https://github.com/quint-co/quint/issues/1081>
 
     3.  More maintainable code base
 

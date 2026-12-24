@@ -57,7 +57,7 @@ In this tutorial, you will see how to:
         <!-- The following reference is useless in CodeTour, as it already positioned on the file -->
         <block target="markdown">
 If you would like to see the complete code before diving into
-the details, check [sets.qnt](https://github.com/informalsystems/quint/tree/main/examples/tutorials/sets.qnt).
+the details, check [sets.qnt](https://github.com/quint-co/quint/tree/main/examples/tutorials/sets.qnt).
         </block>
         </description>
         <file>$file</file>

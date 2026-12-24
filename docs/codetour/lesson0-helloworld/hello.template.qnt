@@ -1,6 +1,6 @@
 /*
  If you do not know how to start this lesson, see:
- https://github.com/informalsystems/quint/blob/main/docs/content/docs/lessons.md
+ https://github.com/quint-co/quint/blob/main/docs/content/docs/lessons.md
  */
 /*!
   <tutorial>
@@ -27,7 +27,7 @@ that we have to describe two important aspects of the protocol:
           <!-- The following reference is useless in CodeTour, as it already positioned on the file -->
           <block target="markdown">
 If you would like to see the complete code before diving into
-the details, check [hello.qnt](https://github.com/informalsystems/quint/blob/main/examples/tutorials/hello.qnt).
+the details, check [hello.qnt](https://github.com/quint-co/quint/blob/main/examples/tutorials/hello.qnt).
           </block>
 
         </description>
@@ -333,7 +333,7 @@ source code of [hello.qnt](./hello.qnt), it is not scary long.
 We are experimenting with different kinds of tutorials.
 It would be great to learn, whether you liked this tutorial format, or not.
 Please vote in the
-[discussion](https://github.com/informalsystems/quint/discussions/509).
+[discussion](https://github.com/quint-co/quint/discussions/509).
         </description>
       </step>
      !*/

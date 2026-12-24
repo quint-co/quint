@@ -1,7 +1,7 @@
 const tools = [
   {
     title: 'Quint LLM Kit',
-    href: 'https://github.com/informalsystems/quint-llm-kit',
+    href: 'https://github.com/quint-co/quint-llm-kit',
     description: (
       <>
         AI agents and commands that help you generate and iterate on Quint specs.
@@ -12,13 +12,13 @@ const tools = [
   },
   {
     title: 'Quint Connect',
-    href: 'https://github.com/informalsystems/quint-connect',
+    href: 'https://github.com/quint-co/quint-connect',
     description:
       'Model-based testing framework for Rust. Automatically validate your implementation against your Quint spec by replaying generated test traces.',
   },
   {
     title: 'Quint Trace Explorer',
-    href: 'https://github.com/informalsystems/quint-trace-explorer',
+    href: 'https://github.com/quint-co/quint-trace-explorer',
     description:
       'Terminal UI for navigating execution traces. Highlights state changes to make it easy to understand what has happened.',
   },

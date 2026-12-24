@@ -10,7 +10,7 @@ This document describes a new strategy for flattening modules, that is, replacin
 
 ## 2. Context
 
-Our current strategy for flattening has intrinsic problems, and some issues that popped up cannot really be solved with the current approach. The first of those issues, and perhaps the one that better flags the problem in the current implementation, is [Flatenning breaks when importing by name a definition that depends on others #836](https://github.com/informalsystems/quint/issues/836).
+Our current strategy for flattening has intrinsic problems, and some issues that popped up cannot really be solved with the current approach. The first of those issues, and perhaps the one that better flags the problem in the current implementation, is [Flatenning breaks when importing by name a definition that depends on others #836](https://github.com/quint-co/quint/issues/836).
 
 The existing flattener takes import/instance/export statements and replaces them with a copy of the definitions from that module, assigning new ids to those definitions and its inner IR components and adding namespaces when necessary. With this, there are two possible scenarios:
 
@@ -21,7 +21,7 @@ Therefore, it is clear that we need some way of looking into the dependencies of
 
 In addition to that, even though this solution is an exaggeration that generates new ids for all definitions it copies, it still has problems with instances.
 
-See all known problems in [#1071](https://github.com/informalsystems/quint/issues/1071)
+See all known problems in [#1071](https://github.com/quint-co/quint/issues/1071)
 
 ## 3. Options
 
@@ -216,7 +216,7 @@ The flattener adds missing definitions to a module by recursively fetching the l
 
 When adding a missing definition, if that definitions carries a namespace, we actually need to do a "deep" procedure to add that name to not only the definition name, but also to every other name appearing in it's body. This includes adding the namespace to lambda parameters and nested definitions (even though they cannot be referred), so flattening doesn't create name conflicts with them.
 
-This deep namespace-adding procedure is already done in the current implementation of flattening (see [`addNamespaceToDefinition`](https://github.com/informalsystems/quint/blob/main/quint/src/ir/namespacer.ts)), with the only difference being that we don't want to generate new ids in this case (we only create new ids in the Instance Flattener).
+This deep namespace-adding procedure is already done in the current implementation of flattening (see [`addNamespaceToDefinition`](https://github.com/quint-co/quint/blob/main/quint/src/ir/namespacer.ts)), with the only difference being that we don't want to generate new ids in this case (we only create new ids in the Instance Flattener).
 
 ### Flattening imports/exports and instances
 

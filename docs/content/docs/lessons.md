@@ -24,7 +24,7 @@ tutorials using [CodeTour][]. You have to install two extensions:
  - [Quint VSCode][] is our language extension,
  - [CodeTour][] is the extension of replaying code tutorials.
 
-To start a tour, open the [codetour](https://github.com/informalsystems/quint/tree/main/docs/codetour) folder in VSCode and start the tour:
+To start a tour, open the [codetour](https://github.com/quint-co/quint/tree/main/docs/codetour) folder in VSCode and start the tour:
 
 ![CodeTour Animation](../../public/codetour.gif)
 

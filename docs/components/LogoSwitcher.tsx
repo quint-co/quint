@@ -6,13 +6,13 @@ const QuintLogo = () => {
   return (
     <>
       <img
-        src="https://raw.githubusercontent.com/informalsystems/quint/main/logos/quint-logo-dark.svg"
+        src="https://raw.githubusercontent.com/quint-co/quint/main/logos/quint-logo-dark.svg"
         alt="Quint"
         width="150px"
         className="dark:hidden"
       />
       <img
-        src="https://raw.githubusercontent.com/informalsystems/quint/main/logos/quint-logo-light.svg"
+        src="https://raw.githubusercontent.com/quint-co/quint/main/logos/quint-logo-light.svg"
         alt="Quint"
         width="150px"
         className="hidden dark:block"

@@ -22,7 +22,7 @@ that we have to describe two important aspects of the protocol:
           
 
 If you would like to see the complete code before diving into
-the details, check [hello.qnt](https://github.com/informalsystems/quint/blob/main/examples/tutorials/hello.qnt).
+the details, check [hello.qnt](https://github.com/quint-co/quint/blob/main/examples/tutorials/hello.qnt).
           
 ## 2. Declare a module
 
@@ -337,7 +337,7 @@ source code of [hello.qnt](./hello.qnt), it is not scary long.
 We are experimenting with different kinds of tutorials.
 It would be great to learn, whether you liked this tutorial format, or not.
 Please vote in the
-[discussion](https://github.com/informalsystems/quint/discussions/509).
+[discussion](https://github.com/quint-co/quint/discussions/509).
         
 ## The end
 

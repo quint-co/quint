@@ -1,6 +1,6 @@
 /*
  If you do not know how to start this lesson, see:
- https://github.com/informalsystems/quint/blob/main/docs/content/docs/lessons.md
+ https://github.com/quint-co/quint/blob/main/docs/content/docs/lessons.md
  */
 /*!
   <tutorial>
@@ -17,7 +17,7 @@ In this lesson, you will learn how to use Booleans. It should take you real quic
 **Do not skip this lesson.** It introduces a few important language concepts, not just the Booleans.
 
 If you would like to see the complete code before diving into
-the details, check [booleans.qnt](https://github.com/informalsystems/quint/blob/main/examples/tutorials/booleans.qnt).
+the details, check [booleans.qnt](https://github.com/quint-co/quint/blob/main/examples/tutorials/booleans.qnt).
 
         </description>
         <file>$file</file>
@@ -346,12 +346,12 @@ Try `iff` for all combinations of `false` and `true`:
         <description>
 We have covered all the operators over Booleans.
 If you want to see all operators in one place,
-check [booleans.qnt](https://github.com/informalsystems/quint/tree/main/examples/tutorials/booleans.qnt).
+check [booleans.qnt](https://github.com/quint-co/quint/tree/main/examples/tutorials/booleans.qnt).
 
 We are experimenting with different kinds of tutorials.
 It would be great to learn, whether you liked this tutorial format, or not.
 Please vote in the
-[discussion](https://github.com/informalsystems/quint/discussions/516).
+[discussion](https://github.com/quint-co/quint/discussions/516).
         </description>
       </step>
      !*/

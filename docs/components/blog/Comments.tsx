@@ -12,7 +12,7 @@ export const Comments = () => {
       <br />
       <Giscus
         id="comments"
-        repo="informalsystems/quint"
+        repo="quint-co/quint"
         repoId="MDEwOlJlcG9zaXRvcnkzNzE3MTkxMTI="
         category="Blog"
         categoryId="DIC_kwDOFif7yM4CtGJV"

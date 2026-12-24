@@ -27,7 +27,7 @@ const navbar = (
   <Navbar
     logo={<LogoSwitcher />}
     logoLink="/"
-    projectLink="https://github.com/informalsystems/quint"
+    projectLink="https://github.com/quint-co/quint"
     chatLink="https://t.me/quint_lang"
     chatIcon={
       <svg width="24" height="24" viewBox="0 0 50 50">
@@ -96,7 +96,7 @@ export default async function RootLayout({ children }) {
           footer={footer}
           banner={<AnnouncementBanner />}
           pageMap={await getPageMap()}
-          docsRepositoryBase="https://github.com/informalsystems/quint/blob/main/docs"
+          docsRepositoryBase="https://github.com/quint-co/quint/blob/main/docs"
           sidebar={{
             defaultMenuCollapseLevel: 1,
             toggleButton: true,

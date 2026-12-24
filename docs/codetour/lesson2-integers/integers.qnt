@@ -1,6 +1,6 @@
 /*
  If you do not know how to start this lesson, see:
- https://github.com/informalsystems/quint/blob/main/docs/content/docs/lessons.md
+ https://github.com/quint-co/quint/blob/main/docs/content/docs/lessons.md
  */
 module integersLesson {
 

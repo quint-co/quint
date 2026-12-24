@@ -23,7 +23,7 @@ import { PostMeta } from '../../components/blog/PostMeta'
 
 <Image src="/robot-connect.jpg" alt="Robot connecting a plug with a Quint artifact on the left and Rust artifact on the right" width={1000} height={500} />
 
-We're launching [**Quint Connect**](https://github.com/informalsystems/quint-connect), a library that extends your confidence from Quint specifications to production code by paving the way to model-based testing in Rust.
+We're launching [**Quint Connect**](https://github.com/quint-co/quint-connect), a library that extends your confidence from Quint specifications to production code by paving the way to model-based testing in Rust.
 
 Writing models in Quint can give you confidence that your design is correct. You can verify properties, explore edge cases, and validate your system's behavior. Quint Connect lets you transfer that confidence to your implementation code by automatically testing that the code behaves like the spec. You can then run these tests in your CI to get confidence that the code stays in sync with your trusted spec.
 
@@ -51,7 +51,7 @@ There are two main things we need to define in order to connect a Quint spec to 
 1. How to convert a state of the application into a state of the spec, to check that it conforms to what was expected
 2. How to reproduce transitions from the spec into the application
 
-The library provides interfaces to do both. Let's see how this works with a [two-phase commit example](https://github.com/informalsystems/quint-connect/tree/main/connect/examples/two_phase_commit/spec):
+The library provides interfaces to do both. Let's see how this works with a [two-phase commit example](https://github.com/quint-co/quint-connect/tree/main/connect/examples/two_phase_commit/spec):
 
 Here, we extract data from the concrete implementation into types that match the spec. We convert the state of each process into a `ProcState` that mirrors the spec's state representation, collecting them into a `Map` (or `BTreeMap` in Rust):
 
@@ -157,7 +157,7 @@ Now a simple `cargo test` can run all MBT tests, and we can add more scenarios u
 
 > [!NOTE]
 >
-> For this example, we used a specification written with [Choreo](https://quint-lang.org/choreo). The Choreo framework hides the complexity of nondeterminism from `any` and `oneOf` from the spec writer. In order for Quint Connect to access what transitions were made, we instrument the spec slightly and add a config to tell Quint Connect where to find the needed transition information. You can see the [full example on GitHub](https://github.com/informalsystems/quint-connect/blob/main/connect/examples/two_phase_commit/mbt.rs).
+> For this example, we used a specification written with [Choreo](https://quint-lang.org/choreo). The Choreo framework hides the complexity of nondeterminism from `any` and `oneOf` from the spec writer. In order for Quint Connect to access what transitions were made, we instrument the spec slightly and add a config to tell Quint Connect where to find the needed transition information. You can see the [full example on GitHub](https://github.com/quint-co/quint-connect/blob/main/connect/examples/two_phase_commit/mbt.rs).
 
 And that's it! The glue code (the bridge between spec and implementation, also called "driver" or "test harness") is what has traditionally been labor-intensive to write and maintain. With Quint Connect's LLM-friendly API, AI can generate and maintain this bridge for you (more on that [below](#building-an-llm-compatible-library)).
 
@@ -315,6 +315,6 @@ Our first version of the model (and, therefore, of MBT) did not consider crashes
 
 Quint Connect extends the confidence you've built in your Quint specifications to your production code. If you have a Rust implementation and a Quint spec, you can start building model-based tests *today*. If you don't have a Quint spec yet, this could be the extra motivation for you (and your boss) to write one! LLMs can help on that too - more on that in 2026.
 
-The library is [available on GitHub](https://github.com/informalsystems/quint-connect) with instructions on how to start using it and a few examples. We'd love to hear your feedback, especially from teams trying this with their own systems. Join the conversation in our [Telegram group](https://t.me/quint_lang)!
+The library is [available on GitHub](https://github.com/quint-co/quint-connect) with instructions on how to start using it and a few examples. We'd love to hear your feedback, especially from teams trying this with their own systems. Join the conversation in our [Telegram group](https://t.me/quint_lang)!
 
 <Comments/>

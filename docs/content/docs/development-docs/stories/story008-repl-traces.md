@@ -260,9 +260,9 @@ true
 
 <!-- References -->
 
-[#446]: https://github.com/informalsystems/quint/issues/446
-[#795]: https://github.com/informalsystems/quint/issues/795
-[#347]: https://github.com/informalsystems/quint/issues/347
-[#303]: https://github.com/informalsystems/quint/issues/303
-[#288]: https://github.com/informalsystems/quint/issues/288
-[kettle]: https://github.com/informalsystems/quint/blob/main/examples/tutorials/repl/kettle.qnt
+[#446]: https://github.com/quint-co/quint/issues/446
+[#795]: https://github.com/quint-co/quint/issues/795
+[#347]: https://github.com/quint-co/quint/issues/347
+[#303]: https://github.com/quint-co/quint/issues/303
+[#288]: https://github.com/quint-co/quint/issues/288
+[kettle]: https://github.com/quint-co/quint/blob/main/examples/tutorials/repl/kettle.qnt
