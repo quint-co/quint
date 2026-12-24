@@ -1584,7 +1584,8 @@ def entryPoint (ctx : Ctx) (q : String) : M (String × IR.Expr) := do
   | some (.def _ _ _ e _) => pure (q, e)
   | _ => throwError "quint_module: the spec has no {q}; pass --init or --step"
 
-/-- The named alternatives of `step`: `any { a, b }` of parameterless actions, else `step` itself. -/
+/-- The named alternatives of `step`, each once: `any { a, b }` of parameterless actions, else `step` itself. A
+repeated alternative adds no step, and `branchNames` would give its actions the names of the first. -/
 def stepActions (ctx : Ctx) (stepName : String) (e : IR.Expr) : List (String × IR.Expr) :=
   match e with
   | .app _ "actionAny" args =>
@@ -1594,7 +1595,7 @@ def stepActions (ctx : Ctx) (stepName : String) (e : IR.Expr) : List (String × 
         | _ => none
       | _ => none
     match named with
-    | some alts => alts
+    | some alts => alts.eraseDupsBy (·.1 == ·.1)
     | none => [(stepName, e)]
   | _ => [(stepName, e)]
 
