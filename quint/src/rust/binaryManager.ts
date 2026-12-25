@@ -197,18 +197,45 @@ function unreleasedEvaluatorMessage(version: string): string {
 
 class GitHubClient {
   async fetch(url: string, accept: string): Promise<Response> {
+    const headers: Record<string, string> = {
+      'User-Agent': 'quint-evaluator-fetch',
+      Accept: accept,
+    }
+
+    // Only authenticate requests to the GitHub API, never other hosts.
+    if (url.startsWith('https://api.github.com/')) {
+      const token = (process.env.GITHUB_TOKEN ?? '').trim() || (process.env.GH_TOKEN ?? '').trim()
+      if (token) {
+        headers.Authorization = `Bearer ${token}`
+      }
+    }
+
     const options: any = {
       redirect: 'follow',
       follow: 10,
-      headers: {
-        'User-Agent': 'quint-evaluator-fetch',
-        Accept: accept,
-      },
+      headers,
     }
 
     const response = await fetch(url, options)
     if (!response.ok) {
-      throw Object.assign(new Error(`Failed to fetch from GitHub: ${response.statusText}`), { status: response.status })
+      let detail = ''
+      try {
+        const body = await response.text()
+        try {
+          const parsed = JSON.parse(body)
+          if (parsed && typeof parsed.message === 'string') {
+            detail = parsed.message
+          }
+        } catch {
+          detail = body.trim().slice(0, 200)
+        }
+      } catch {
+        // Fall back to the status text when the error body cannot be read.
+      }
+      const statusLabel = response.statusText ? `${response.status} ${response.statusText}` : `${response.status}`
+      throw Object.assign(new Error(`GitHub request failed with HTTP ${statusLabel}${detail ? `: ${detail}` : ''}`), {
+        status: response.status,
+      })
     }
 
     return response
@@ -225,7 +252,7 @@ class GitHubClient {
       if (err.status === 404) {
         throw new Error(unreleasedEvaluatorMessage(version))
       }
-      throw new Error(`Release ${version} not found: ${err}`)
+      throw new Error(`Failed to fetch release ${version}: ${err?.message ?? err}`)
     }
   }
 
