@@ -1,16 +1,25 @@
 # Quint agent skill
 
-The [Quint skill](quint/SKILL.md) helps you write and verify models, find bugs, and build model-based tests.
-It includes a reference for Quint syntax and CLI commands.
+The [Quint skill](quint/SKILL.md) provides guidelines for modeling systems, selecting a verification backend for each property, finding bugs, and writing model-based tests.
+The language reference covers Quint syntax and CLI commands.
 
 ## Upgrade from separate skills
 
 The installer leaves existing copies of `quint-lang`, `quint-modeling`, `quint-verification`, and `quint-bug-finder` in place.
 After installing `quint`, save any local edits and move the old folders outside your agent's skills directory.
 
-## Install with the GitHub CLI
+## Install with `npx`
 
-Use [GitHub CLI](https://cli.github.com) `v2.90.0` or later.
+The [skills CLI](https://github.com/vercel-labs/skills) requires Node.js v22.20.0 or later.
+
+```sh
+npx skills add quint-co/quint --skill quint
+```
+
+By default, `npx skills` installs the skill in the current project.
+Add `-g` to install it for all projects under your account.
+
+## Install with [GitHub CLI](https://cli.github.com) v2.90.0 or later
 
 ```
 gh skill install quint-co/quint quint --pin main
@@ -29,17 +38,12 @@ Run these commands in Claude Code.
 
 ## Install with the shell script
 
-Replace `<agent>` with the name of your coding agent.
+This command installs the skill for Cursor in the current project.
 
-```
-curl -fsSL https://raw.githubusercontent.com/quint-co/quint/main/skills/install.sh | bash -s -- <agent> [options]
+```sh
+curl -fsSL https://raw.githubusercontent.com/quint-co/quint/main/skills/install.sh | bash -s -- cursor
 ```
 
-```
-Arguments:
-  <agent>   Target agent: claude, cursor, codex, or gemini
-
-Options:
-  --user       Install into the home directory instead of the current project (default: project)
-  --overwrite  Replace an already-installed skill of the same name
-```
+For another agent, replace `cursor` with `claude`, `codex`, or `gemini`.
+Add `--user` to install the skill in your home directory.
+Add `--overwrite` to replace an existing copy of the Quint skill.
