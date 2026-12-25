@@ -50,8 +50,7 @@ development tooling.
 
 With Quint, you can find bugs in your design before writing code, prove
 properties of your system, and test your implementation against its specification.
-[Quint agent skills](#quint-agent-skills) help coding agents write specifications
-and verify them.
+Coding agents can use the [Quint agent skill](#quint-agent-skill) to write and verify specifications.
 
 > [!TIP]
 > Try [Quint Studio](https://studio.quint.sh/) to write Quint specs from your code.
@@ -73,14 +72,23 @@ For alternative installation methods or advanced setup, see the full [Getting St
 
 ### Quint agent skill
 
-The Quint skill helps coding agents write and verify models, find bugs, and build model-based tests.
-Install it with [GitHub CLI](https://cli.github.com) v2.90.0 or later.
+The Quint skill provides guidelines for modeling systems, selecting a verification backend for each property, finding bugs, and writing model-based tests.
+
+#### Install with `npx`
+
+The [skills CLI](https://github.com/vercel-labs/skills) requires Node.js v22.20.0 or later.
+
+```sh
+npx skills add quint-co/quint --skill quint
+```
+
+#### Install with [GitHub CLI](https://cli.github.com) v2.90.0 or later
 
 ```sh
 gh skill install quint-co/quint quint --pin main
 ```
 
-The [skill installation guide](https://github.com/quint-co/quint/tree/main/skills) covers manual installation and the Claude Code plugin.
+The [skill installation guide](https://github.com/quint-co/quint/tree/main/skills) covers upgrades from separate skills, the Claude Code plugin, and the shell script.
 
 ### Example code in Quint
 
