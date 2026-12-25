@@ -37,7 +37,8 @@ pub struct VariableRegister {
 /// That's where snapshots are used
 #[derive(Clone)]
 pub struct Snapshot {
-    pub next_vars: ImmutableMap<QuintName, VariableRegister>,
+    /// Each register of `Storage::next_vars` with the value it had
+    pub next_vars: Vec<(Rc<RefCell<VariableRegister>>, Option<Value>)>,
     pub nondet_picks: HashMap<QuintName, Option<Value>>,
     pub action_taken: Option<QuintName>,
 }
@@ -172,8 +173,8 @@ impl Storage {
         Snapshot {
             next_vars: self
                 .next_vars
-                .iter()
-                .map(|(k, v)| (k.clone(), v.borrow().clone()))
+                .values()
+                .map(|register| (register.clone(), register.borrow().value.clone()))
                 .collect(),
             nondet_picks: self.nondet_picks.clone(),
             action_taken: self.action_taken.clone(),
@@ -181,11 +182,9 @@ impl Storage {
     }
 
     pub fn restore(&mut self, snapshot: &Snapshot) {
-        self.next_vars.iter().for_each(|(k, v)| {
-            if let Some(next) = snapshot.next_vars.get(k) {
-                v.borrow_mut().value = next.value.clone();
-            }
-        });
+        for (register, value) in &snapshot.next_vars {
+            register.borrow_mut().value = value.clone();
+        }
         self.nondet_picks = snapshot.nondet_picks.clone();
         self.action_taken = snapshot.action_taken.clone();
     }

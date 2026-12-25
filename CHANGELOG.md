@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Consolidated the Quint agent skills into one comprehensive skill with multiple guidelines
+- The Rust evaluator uses less CPU time to simulate and test specs that use `any`, `all` or `expect`
 
 ### Deprecated
 ### Removed
