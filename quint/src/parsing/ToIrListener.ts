@@ -1305,12 +1305,20 @@ export class ToIrListener implements QuintListener {
       // This is what works best with the information provided by the parser
       const endCol =
         ctx.stop.stopIndex !== 0
-          ? ctx.start.charPositionInLine + (ctx.stop.stopIndex - ctx.start.startIndex)
+          ? ctx.stop.charPositionInLine + (ctx.stop.stopIndex - ctx.stop.startIndex)
           : ctx.stop.charPositionInLine
+      // The stop token itself may span several lines, as a string literal does
+      const stopLines = (ctx.stop.text ?? '').trimEnd().split('\n')
+      const extraLines = stopLines.length - 1
       return {
         source: this.sourceLocation,
         start: { line: ctx.start.line - 1, col: ctx.start.charPositionInLine, index: ctx.start.startIndex },
-        end: { line: ctx.stop.line - 1, col: endCol, index: ctx.stop.stopIndex },
+        end: {
+          line: ctx.stop.line - 1 + extraLines,
+          // columns count code points, as the lexer does
+          col: extraLines > 0 ? Array.from(stopLines[extraLines]).length - 1 : endCol,
+          index: ctx.stop.stopIndex,
+        },
       }
     } else {
       return {

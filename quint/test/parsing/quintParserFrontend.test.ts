@@ -15,7 +15,7 @@ import { newIdGenerator } from '../../src/idGenerator'
 import { collectIds, parseMockedModule } from '../util'
 import { fileSourceResolver } from '../../src/parsing/sourceResolver'
 import { mkErrorMessage } from '../../src/cliHelpers'
-import { QuintError, isDef } from '../../src'
+import { QuintAssume, QuintError, QuintOpDef, isDef } from '../../src'
 
 // the name that we are using by default
 const defaultSourceName = 'moduleName'
@@ -238,6 +238,36 @@ module test {
         ['z', undefined],
       ]
     )
+  })
+
+  // Regression test for https://github.com/quint-co/quint/issues/2148
+  it('takes the end column of a multi-line node from its last line', () => {
+    const code = `module A {
+  val c = foo(
+    1
+  )
+}
+`
+    const result = parsePhase1fromText(newIdGenerator(), code, defaultSourceName)
+    const [module] = result.modules
+    const application = (module.declarations[0] as QuintOpDef).expr
+
+    assert.deepEqual(result.sourceMap.get(application.id)?.end, { line: 3, col: 2, index: code.indexOf(')') })
+    assert.deepEqual(result.sourceMap.get(module.id)?.end, { line: 4, col: 0, index: code.lastIndexOf('}') })
+  })
+
+  it('takes the end position from the last line of a multi-line string literal', () => {
+    const code = `module A {
+  assume a = "abc
+def"
+}
+`
+    const result = parsePhase1fromText(newIdGenerator(), code, defaultSourceName)
+    const assume = result.modules[0].declarations[0] as QuintAssume
+    const end = { line: 2, col: 3, index: code.lastIndexOf('"') }
+
+    assert.deepEqual(result.sourceMap.get(assume.assumption.id)?.end, end)
+    assert.deepEqual(result.sourceMap.get(assume.id)?.end, end)
   })
 
   it('parses SuperSpec', () => {

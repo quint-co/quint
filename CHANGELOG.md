@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- The source map gives the right end column for a node that spans several lines. It was the start column plus the length of the whole node, so the language server reported ranges that end past the end of the line, and the carets under a multi-line error ran past its text. A node that ends in a string literal spanning several lines now ends on the literal's last line (#2148)
+
 ### Security
 
 ## v0.35.1 -- 2026-12-23
