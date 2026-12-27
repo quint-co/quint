@@ -333,7 +333,7 @@ module builtin {
   /// ### Examples
   ///
   /// ```quint
-  /// pure val s = Set(1, 2).setOfMaps(set(true, false))
+  /// pure val s = Set(1, 2).setOfMaps(Set(true, false))
   /// assert(s == Set(
   ///   Map(1 -> true, 2 -> true),
   ///   Map(1 -> true, 2 -> false),
@@ -399,7 +399,7 @@ module builtin {
   /// ### Examples
   ///
   /// ```quint
-  /// assert(List(1, 2, 3).append(List(4, 5, 6)) == List(1, 2, 3, 4, 5, 6))
+  /// assert(List(1, 2, 3).concat(List(4, 5, 6)) == List(1, 2, 3, 4, 5, 6))
   /// ```
   pure def concat(l1, l2): (List[a], List[a]) => List[a]
 
