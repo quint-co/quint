@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- Fixed a stack overflow when printing the application of a generic type, such as `Box[int]`, which made hovers fail in VS Code (#2160)
+
 ### Security
 
 ## v0.35.1 -- 2026-12-23

@@ -207,7 +207,7 @@ export function prettyQuintType(type: QuintType): Doc {
     }
     case 'app': {
       const args = type.args.map(prettyQuintType)
-      return group([prettyQuintType(type), text('['), ...args, text(']')])
+      return group([prettyQuintType(type.ctor), nary(text('['), args, text(']'))])
     }
   }
 }
