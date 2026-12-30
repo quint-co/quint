@@ -39,6 +39,7 @@ pub fn parse(quint_content: &str, inv: Option<&str>) -> Result<QuintOutput, Box<
 
     let serialized_quint = String::from_utf8(output.stdout)?;
     let jd = &mut serde_json::Deserializer::from_str(serialized_quint.as_str());
+    jd.disable_recursion_limit();
     let output: QuintOutput = serde_path_to_error::deserialize(jd).unwrap();
 
     Ok(output)
@@ -81,6 +82,7 @@ pub fn parse_from_path(
     file.read_to_string(&mut serialized_quint)?;
 
     let jd = &mut serde_json::Deserializer::from_str(serialized_quint.as_str());
+    jd.disable_recursion_limit();
     let output: QuintOutput = serde_path_to_error::deserialize(jd).unwrap();
 
     Ok(ParsedQuint {

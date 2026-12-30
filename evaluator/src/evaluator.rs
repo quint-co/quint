@@ -594,29 +594,25 @@ impl Interpreter {
                     // closures to the operator so it decides when to eval
                     let opcode = opcode.clone();
 
-                    // Capture args for reference improvement in 'then' operator
-                    let args_for_ref = args.clone();
+                    // The reference for errors in the first argument of a 'then' operator.
+                    // If that is a nested 'then' call, we point to its second argument.
+                    let then_reference = (opcode == "then").then(|| match &args[0] {
+                        QuintEx::QuintApp {
+                            opcode: inner_opcode,
+                            args: inner_args,
+                            ..
+                        } if inner_opcode == "then" && inner_args.len() >= 2 => inner_args[1].id(),
+                        first_arg => first_arg.id(),
+                    });
                     CompiledExpr::new(move |env| {
                         let op = compile_lazy_op(&opcode);
-                        op.execute(env, &compiled_args).map_err(|err| {
-                            // Improve reference of `then`-related errors
-                            if opcode == "then" && err.code == "QNT513" && err.trace.is_empty() {
-                                // Check if first arg is a nested 'then' call
-                                if let QuintEx::QuintApp {
-                                    opcode: inner_opcode,
-                                    args: inner_args,
-                                    ..
-                                } = &args_for_ref[0]
-                                {
-                                    if inner_opcode == "then" && inner_args.len() >= 2 {
-                                        return err.with_reference(inner_args[1].id());
-                                    }
+                        op.execute(env, &compiled_args)
+                            .map_err(|err| match then_reference {
+                                Some(id) if err.code == "QNT513" && err.trace.is_empty() => {
+                                    err.with_reference(id)
                                 }
-                                // Otherwise, point to the first argument
-                                return err.with_reference(args_for_ref[0].id());
-                            }
-                            err
-                        })
+                                _ => err,
+                            })
                     })
                 } else {
                     // Otherwise, this is either a normal (eager) builtin, or an user-defined operator.
