@@ -22,7 +22,7 @@ use quint_evaluator::simulator::{
 use quint_evaluator::tester::{TestCase, TestResult, TestStatus};
 use quint_evaluator::trace_quality::{insert_sorted_by_quality, TraceQuality};
 use quint_evaluator::Verbosity;
-use quint_evaluator::{helpers, log};
+use quint_evaluator::{helpers, log, nesting};
 use serde::{Deserialize, Serialize};
 
 #[global_allocator]
@@ -244,7 +244,14 @@ struct TestOutput {
 fn main() -> eyre::Result<()> {
     let top_level: TopLevel = argh::from_env();
 
-    match top_level.command {
+    let thread = nesting::thread_builder("evaluator").spawn(|| run_command(top_level.command))?;
+    thread
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+fn run_command(command: Command) -> eyre::Result<()> {
+    match command {
         Command::Run(args) => run_simulation(args),
         Command::SimulateFromStdin(_) => simulate_from_stdin(),
         Command::TestFromStdin(_) => test_from_stdin(),
@@ -352,7 +359,7 @@ fn simulate_from_stdin() -> eyre::Result<()> {
         verbosity,
         stopping_observations,
         ..
-    } = serde_json::from_reader(io::stdin())?;
+    } = nesting::from_reader(io::stdin())?;
 
     let source = Arc::new(source);
 
@@ -396,7 +403,7 @@ fn test_from_stdin() -> eyre::Result<()> {
         seed,
         max_samples,
         verbosity,
-    } = serde_json::from_reader(io::stdin())?;
+    } = nesting::from_reader(io::stdin())?;
 
     // Create test case and execute with progress reporting
     let test_case = TestCase {
@@ -422,7 +429,7 @@ fn evaluate_at_state_from_stdin() -> eyre::Result<()> {
         table,
         state,
         exprs,
-    } = serde_json::from_reader(io::stdin())?;
+    } = nesting::from_reader(io::stdin())?;
 
     let eval_results = evaluate_at_state(state.value, &table, &exprs);
 
@@ -496,8 +503,7 @@ fn simulate_in_parallel(
         let stopping_observations = stopping_observations.clone();
         let out_tx = out_tx.clone();
 
-        let thread = std::thread::Builder::new()
-            .name(format!("simulator-thread-{i}"))
+        let thread = nesting::thread_builder(format!("simulator-thread-{i}"))
             .spawn(move || {
                 let config = SimulationConfig {
                     steps: nsteps,

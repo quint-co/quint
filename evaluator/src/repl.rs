@@ -7,6 +7,7 @@
 use crate::evaluator::{Env, Interpreter};
 use crate::ir::{LookupTable, QuintEx};
 use crate::itf::DebugMessage;
+use crate::nesting;
 use crate::rand::Rand;
 use crate::value::Value;
 use crate::Verbosity;
@@ -326,7 +327,7 @@ pub fn run_repl_from_stdin() -> io::Result<()> {
         let line = line?;
 
         // Parse the command
-        let command: ReplCommand = match serde_json::from_str(&line) {
+        let command: ReplCommand = match nesting::from_str(&line) {
             Ok(cmd) => cmd,
             Err(e) => {
                 // Send error response for invalid JSON
