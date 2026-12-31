@@ -1143,6 +1143,21 @@ q_foldr
 q_debugValue
 ```
 
+### An operator passed by name to a fold is not translated
+
+<!-- !test in fold by name -->
+```
+quint verify --invariant=folds --max-steps=1 ./testFixture/apalache/operatorsByName.qnt
+```
+
+<!-- !test exit 1 -->
+<!-- !test err fold by name -->
+```
+error: internal error: while parsing in Apalache:
+'requirement failed: Expected F to be a binary operator passed by name, found op_25.'
+Please report an issue: https://github.com/informalsystems/quint/issues/new
+```
+
 ### A user definition with the name of a Quint definition is reported
 
 <!-- !test in reserved name of a quint-defined builtin -->
