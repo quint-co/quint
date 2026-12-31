@@ -621,6 +621,15 @@ Test that TLC reports errors when given invalid configuration.
 quint verify --backend tlc --init=nonExistentInit ./testFixture/apalache/tlcConfigError.qnt 2>&1 | grep 'error:'
 ```
 
+### TLC reports no violation of a false inductive invariant
+
+FIXME: `--inductive-invariant` is ignored: `counter == 1` does not hold initially, and TLC reports `[ok]`.
+
+<!-- !test check TLC inductive invariant -->
+```
+quint verify --backend tlc --inductive-invariant 'counter == 1' ./testFixture/apalache/tlcCounter.qnt 2>&1 | grep '\[ok\]'
+```
+
 ### TLC reports names that become the same TLA+ identifier
 
 `a::x` and `a_x` are both printed as `a_x` in TLA+, so TLC would check a different model.
