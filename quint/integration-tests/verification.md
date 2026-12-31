@@ -46,6 +46,26 @@ error: [QNT404] Name 'invalidInit' not found
 error: Argument error
 ```
 
+### A property flag without a value checks nothing
+
+FIXME: a script that passes a property in an unset variable gets `[ok]`, and nothing is checked.
+
+<!-- !test in empty property flags -->
+```
+for flag in --inductive-invariant --invariant --temporal; do
+  quint verify "$flag=$UNSET" ./testFixture/apalache/temporalTest.qnt 2>&1 | grep -E '^\[ok\]|^--' | sed -e 's/([0-9]*ms)/(duration)/'
+done
+quint verify ./testFixture/apalache/temporalTest.qnt --invariants $UNSET 2>&1 | grep -E '^\[ok\]|^--' | sed -e 's/([0-9]*ms)/(duration)/'
+```
+
+<!-- !test out empty property flags -->
+```
+[ok] No violation found (duration).
+[ok] No violation found (duration).
+[ok] No violation found (duration).
+[ok] No violation found (duration).
+```
+
 
 ## Successful verification
 
