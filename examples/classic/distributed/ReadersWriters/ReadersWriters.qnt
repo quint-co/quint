@@ -85,9 +85,9 @@ module ReadersWriters {
   (*****************/
   
   action Init = all {
-      readers == Set(),
-      writers == Set(),
-      waiting == []
+      readers' = Set(),
+      writers' = Set(),
+      waiting' = []
   }
   
   action Next = any {
