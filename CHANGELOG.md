@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- `--invariant`, `--invariants`, `--inductive-invariant` and `--temporal` are refused without a value, as in `--inductive-invariant="$INV"` where `INV` is unset. Before, `quint verify` checked nothing for such a flag, and could report `[ok]`. An empty `--invariant` also turned off the `invariant` definitions of the main module
+
 ### Security
 
 ## v0.35.1 -- 2026-12-23

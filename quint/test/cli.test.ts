@@ -477,6 +477,7 @@ describe('propertyFlagErrors', () => {
   it('accepts flags that can be honoured together', () => {
     assert.deepEqual(propertyFlagErrors({ invariant: 'inv', observation: ['obs'] }), [])
     assert.deepEqual(propertyFlagErrors({ invariant: false, searchObservations: true }), [])
+    assert.deepEqual(propertyFlagErrors({}), [])
   })
 
   it('rejects --no-invariant with an invariant, in either order', () => {
@@ -490,6 +491,17 @@ describe('propertyFlagErrors', () => {
   it('rejects --no-observation, which yargs parses as observation: [false]', () => {
     assert.deepEqual(propertyFlagErrors({ observation: [false] }), ['Unknown argument: no-observation'])
     assert.deepEqual(propertyFlagErrors({ observation: ['obs', false] }), ['Unknown argument: no-observation'])
+  })
+
+  it('rejects a flag without a property, which would be ignored', () => {
+    const error = (flag: string) => [`${flag} needs a property to check`]
+    assert.deepEqual(propertyFlagErrors({ invariant: '' }), error('--invariant'))
+    assert.deepEqual(propertyFlagErrors({ invariant: ['inv', ' '] }), error('--invariant'))
+    assert.deepEqual(propertyFlagErrors({ invariant: ',' }), error('--invariant'))
+    assert.deepEqual(propertyFlagErrors({ invariants: ['inv', ''] }), error('--invariants'))
+    assert.deepEqual(propertyFlagErrors({ invariants: [] }), error('--invariants'))
+    assert.deepEqual(propertyFlagErrors({ inductiveInvariant: '' }), error('--inductive-invariant'))
+    assert.deepEqual(propertyFlagErrors({ temporal: '' }), error('--temporal'))
   })
 
   it('rejects --search-observations with --observation, which stops before any search', () => {

@@ -209,15 +209,44 @@ export function propertyExpr(
   )
 }
 
+/** The arguments that select properties, in all the commands that take some. */
+export interface PropertyArgs extends InvariantArgs, ObservationArgs {
+  inductiveInvariant?: string
+  temporal?: string
+}
+
 /**
- * Check the property flags for combinations that yargs accepts but that cannot
- * be honoured. `--no-invariant` with `--invariant` would otherwise let the last
- * flag win, and `--no-observation` would be read as an empty `--observation`.
- *
- * @returns an error message for each combination
+ * The flags given without a property, which yargs parses as an empty string:
+ * `--temporal` with nothing after it, or `--temporal="$PROP"` where PROP is unset.
+ * Commas alone name no property either, nor does `--invariants` followed by no name.
  */
-export function propertyFlagErrors(args: InvariantArgs & ObservationArgs): string[] {
+function emptyPropertyFlags(args: PropertyArgs): string[] {
+  const given: [string, unknown][] = [
+    ['--invariant', args.invariant],
+    ['--invariants', args.invariants],
+    ['--inductive-invariant', args.inductiveInvariant],
+    ['--temporal', args.temporal],
+  ]
+  return given
+    .filter(
+      ([, value]) =>
+        (Array.isArray(value) && value.length === 0) ||
+        [value].flat().some(v => typeof v === 'string' && /^[\s,]*$/.test(v))
+    )
+    .map(([flag]) => flag)
+}
+
+/**
+ * Check the property flags for values and combinations that yargs accepts but
+ * that cannot be honoured. `quint verify` would otherwise ignore a flag without
+ * a property. `--no-invariant` with `--invariant` would let the last flag win,
+ * and `--no-observation` would be read as an empty `--observation`.
+ *
+ * @returns an error message for each of them
+ */
+export function propertyFlagErrors(args: PropertyArgs): string[] {
   return [
+    ...emptyPropertyFlags(args).map(flag => `${flag} needs a property to check`),
     ...(isNoInvariant(args) && explicitInvariants(args).length > 0
       ? ['--no-invariant cannot be combined with --invariant or --invariants']
       : []),
