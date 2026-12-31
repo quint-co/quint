@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Consolidated the Quint agent skills into one comprehensive skill with multiple guidelines
+- Upgraded the default Apalache version to 0.63.0. `quint compile --target tlaplus` now prints `powerset(S)` and `S.flatten()` in parentheses when they are operands of `union`, `intersect` or `exclude`, as SANY requires since tlaplus/tlaplus#1508. If you start the Apalache server yourself, upgrade it too: `quint verify --backend tlc` now runs the TLC of Apalache 0.63.0, which refuses the `SUBSET S \ T` that an older server prints
 
 ### Deprecated
 ### Removed

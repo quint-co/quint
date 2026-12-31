@@ -430,9 +430,9 @@ q_step == altStep
 q_inv == altInv
 ```
 
-### Prints `powerset` and `flatten` as operands without parentheses
+### Prints `powerset` and `flatten` in parentheses when they are operands
 
-FIXME: SANY refuses both lines, since `SUBSET` and `UNION` have the same precedence as `\` and `\union`.
+SANY requires them, since `SUBSET` and `UNION` have the same precedence as `\` and `\union`.
 
 <!-- !test in prints SUBSET and UNION operands -->
 ```
@@ -443,8 +443,8 @@ done
 
 <!-- !test out prints SUBSET and UNION operands -->
 ```
-q_inv == SUBSET {n} \ {} = {}
-q_inv == UNION {{n}} \union {1} = {}
+q_inv == (SUBSET {n}) \ {} = {}
+q_inv == (UNION {{n}}) \union {1} = {}
 ```
 
 ### Test that we can compile to TLA+ of the expected form, specifying `--main`
