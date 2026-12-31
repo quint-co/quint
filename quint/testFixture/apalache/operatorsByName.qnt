@@ -19,3 +19,17 @@ module operatorsByName {
   val twoTypes = apply(has, 1, Set(1)) and apply(has, "a", Set("a"))
   val builtin = apply(iadd, x, 1) == 4
 }
+
+// An operator parameter passed on by name. An Apalache 0.62.4 server that has handled a few requests
+// fails to type check this module if a lambda replaces `op` in `forward`.
+module operatorParameterByName {
+  var x: int
+
+  pure def apply(op, a, b) = op(a, b)
+  pure def forward(op, a, b) = apply(op, a, b)
+
+  action init = x' = 3
+  action step = x' = x
+
+  val forwarded = forward((a, b) => a.union(b), Set(x), Set(2)) == Set(2, 3)
+}
