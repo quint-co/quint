@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- `quint verify --backend tlc` refuses `--inductive-invariant`. Before, it ignored the option and could print `[ok]` for an invariant that is not inductive
+
 ### Security
 
 ## v0.35.1 -- 2026-12-23

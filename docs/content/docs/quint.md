@@ -427,11 +427,12 @@ Options:
   --init                 name of the initializer action[string] [default: "init"]
   --step                 name of the step action       [string] [default: "step"]
   --backend              the backend to use for verification
-                                        [string] [choices: "apalache", "tlc"] [default: "apalache"]
+             [string] [choices: "apalache", "tlc", "veil"] [default: "apalache"]
   --invariant            the invariants to check, separated by commas, instead
                          of the invariant definitions of the main module [string]
-  --inductive-invariant  inductive invariant to check (Apalache only). Can be
-                         used together with ordinary invariants.         [string]
+  --inductive-invariant  inductive invariant to check (apalache and veil
+                         backends only). Can be used together with ordinary
+                         invariants.                                     [string]
   --temporal             the temporal properties to check, separated by commas
                                                                          [string]
   --invariants           space separated list of invariants to check (definition

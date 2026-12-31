@@ -864,6 +864,10 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
     const scope = veilOnly === '--trust-smt' ? 'a Veil proof check' : '--backend veil'
     return cliErr(`${veilOnly} applies only to ${scope}`, { ...verifying, errors: [] })
   }
+  if (prev.args.inductiveInvariant && prev.args.backend === 'tlc') {
+    const msg = '--inductive-invariant applies only to --backend apalache and --backend veil'
+    return cliErr(msg, { ...verifying, errors: [] })
+  }
 
   // Warn when using temporal properties with Apalache, which has only experimental support
   if (prev.args.temporal && prev.args.backend !== 'tlc' && prev.args.backend !== 'veil') {
