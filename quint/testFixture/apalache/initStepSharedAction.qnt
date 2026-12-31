@@ -1,4 +1,5 @@
-module ApalacheCompilationError {
+// Spec for testing actions that both `init` and `step` use
+module initStepSharedAction {
   var x: int
   var y: int
 
@@ -19,4 +20,6 @@ module ApalacheCompilationError {
     A,
     parameterizedAction(x),
   }
+
+  val inv = x == 42 and y >= 3 and y <= 47
 }

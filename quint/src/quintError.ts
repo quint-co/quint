@@ -93,8 +93,6 @@ export type ErrorCode =
   | 'QNT407'
   /* QNT408: Case-sensitive filenames */
   | 'QNT408'
-  /* QNT409: Init cannot be converted to TLA+ */
-  | 'QNT409'
   /* QNT410: Names collide in TLA+ */
   | 'QNT410'
   /* QNT500: Uninitialized constant */
