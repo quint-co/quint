@@ -20,6 +20,7 @@ import { TlcResult, loadTlcConfig, verify as runTlc } from './tlc'
 import { apalacheSpecJson, compileToTlaplus } from './compileToTlaplus'
 import { convertInit } from './ir/initToPredicate'
 import { findTlaplusNameCollisions } from './tlaplusNames'
+import { findUnsupportedByTlc } from './tlcUnsupported'
 import { CLIProcedure, CompiledStage, TracingStage } from './cliCommands'
 import {
   cliErr,
@@ -80,6 +81,14 @@ export async function verifyWithTlcBackend(
     return cliErr('Names collide in TLA+', {
       ...verifying,
       errors: collisions.map(mkErrorMessage(prev.sourceMap)),
+    })
+  }
+
+  const unsupported = findUnsupportedByTlc(mainModule.value, prev.table)
+  if (unsupported.length > 0) {
+    return cliErr('Unsupported by TLC', {
+      ...verifying,
+      errors: unsupported.map(mkErrorMessage(prev.sourceMap)),
     })
   }
 

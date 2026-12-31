@@ -630,18 +630,25 @@ quint verify --backend tlc --init=nonExistentInit ./testFixture/apalache/tlcConf
 quint verify --backend tlc --invariant inv ./testFixture/apalache/tlcNameCollision.qnt 2>&1 | grep 'QNT410'
 ```
 
-### TLC checks `apalache::generate` as the empty set
+### TLC refuses `apalache::generate`
 
-Apalache finds a set that violates the invariant, and TLC does not.
+Only Apalache interprets it. TLC would check it as the empty set, and miss the violation that Apalache finds.
 
 <!-- !test check Apalache interprets apalache::generate -->
 ```
 quint verify --step=generateStep --invariant inv --max-steps=1 ./testFixture/apalache/tlcGenerate.qnt 2>&1 | grep '\[violation\]'
 ```
 
-<!-- !test check TLC misses a violation with apalache::generate -->
+<!-- !test check TLC refuses apalache::generate -->
 ```
-quint verify --backend tlc --step=generateStep --invariant inv ./testFixture/apalache/tlcGenerate.qnt 2>&1 | grep '\[ok\]'
+quint verify --backend tlc --step=generateStep --invariant inv ./testFixture/apalache/tlcGenerate.qnt 2>&1 | grep 'QNT411'
+```
+
+A definition that TLC does not evaluate can use it.
+
+<!-- !test check TLC ignores unused apalache::generate -->
+```
+quint verify --backend tlc --invariant inv ./testFixture/apalache/tlcGenerate.qnt 2>&1 | grep '\[ok\]'
 ```
 
 ### TLC: `leadsTo` holds with fairness on a deterministic counter
