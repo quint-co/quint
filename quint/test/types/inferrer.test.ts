@@ -352,6 +352,23 @@ module B {
     assert.includeDeepMembers(stringTypes, [[15n, '(str) => bool']])
   })
 
+  it('leaves type variables in assumptions, and misses their type errors', () => {
+    const [errors, types] = inferTypesForDefs(['assume A = Set(1).size() > 0'])
+    assert.isEmpty(errors)
+    const stringTypes = Array.from(types.entries()).map(([id, type]) => [id, typeSchemeToString(type)])
+    assert.sameDeepMembers(stringTypes, [
+      [1n, 'int'],
+      [2n, '_t1'],
+      [3n, '_t3'],
+      [4n, 'int'],
+      [5n, '_t4'],
+      [6n, '∀ t0, t1, t2 . t0'],
+    ])
+
+    const [missedErrors] = inferTypesForDefs(['assume A = 1 + true'])
+    assert.isEmpty(missedErrors)
+  })
+
   it('considers annotations', () => {
     const defs = ['def e(p): (int) => int = p']
 
