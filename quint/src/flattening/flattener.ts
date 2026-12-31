@@ -93,7 +93,8 @@ class Flattener implements IRVisitor {
     // Get rid of imports and exports, and add the definitions we collected
     quintModule.declarations = uniqBy(
       this.newDeclarations.filter(d => d.kind !== 'import' && d.kind !== 'export'),
-      d => (isDef(d) ? d.name : d.id)
+      // Unnamed assumptions are distinct, although they are all named `_`
+      d => (isDef(d) && d.name !== '_' ? d.name : d.id)
     )
   }
 

@@ -47,10 +47,14 @@ describe('flattenModule', () => {
     assert.deepEqual(flattenedDecls, expectedDecls)
   })
 
-  it('keeps only the first unnamed assumption', () => {
+  it('keeps all unnamed assumptions', () => {
     const decls = ['assume _ = 1 > 0', 'assume _ = 2 > 3', 'assume C = 4 > 5']
 
-    assert.sameMembers(getFlatennedDecls([], decls, []), ['assume _ = igt(1, 0)', 'assume C = igt(4, 5)'])
+    assert.sameMembers(getFlatennedDecls([], decls, []), [
+      'assume _ = igt(1, 0)',
+      'assume _ = igt(2, 3)',
+      'assume C = igt(4, 5)',
+    ])
   })
 
   it('flattens import with qualifier', () => {

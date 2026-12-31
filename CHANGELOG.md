@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- `quint verify` and `quint compile --target tlaplus` keep every assumption named `_` of the main module. Before, they kept one, so TLC did not report the others when they were false, and Apalache did not assume them
+
 ### Security
 
 ## v0.35.1 -- 2026-12-23
