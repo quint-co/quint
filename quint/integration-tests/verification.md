@@ -630,6 +630,20 @@ quint verify --backend tlc --init=nonExistentInit ./testFixture/apalache/tlcConf
 quint verify --backend tlc --invariant inv ./testFixture/apalache/tlcNameCollision.qnt 2>&1 | grep 'QNT410'
 ```
 
+### TLC checks `apalache::generate` as the empty set
+
+Apalache finds a set that violates the invariant, and TLC does not.
+
+<!-- !test check Apalache interprets apalache::generate -->
+```
+quint verify --step=generateStep --invariant inv --max-steps=1 ./testFixture/apalache/tlcGenerate.qnt 2>&1 | grep '\[violation\]'
+```
+
+<!-- !test check TLC misses a violation with apalache::generate -->
+```
+quint verify --backend tlc --step=generateStep --invariant inv ./testFixture/apalache/tlcGenerate.qnt 2>&1 | grep '\[ok\]'
+```
+
 ### TLC: `leadsTo` holds with fairness on a deterministic counter
 
 On a counter cycling 0->1->2->0, `n==0 leadsTo n==2` holds with weak fairness.
