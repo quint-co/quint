@@ -157,4 +157,51 @@ describe('compute call graph', () => {
     expect(graph.get(quadM.id)?.toArray()).to.eql([doubleM.id, importB.id])
     expect(graph.get(exportB1.id)?.toArray()).to.eql([importB.id])
   })
+
+  it('does not create a self-cycle when an instance override uses a sum-type constructor from the same module (#1488)', () => {
+    const code = dedent(
+      `module const_msg {
+      |  const MSG: Msg
+      |  type Msg = Foo | Bar
+      |}
+      |module MC {
+      |  import const_msg(MSG = Foo).*
+      |}`
+    )
+
+    const [modules, table] = parse3phases(code)
+    const constMsg = modules.find(m => m.name === 'const_msg')!
+    const mc = modules.find(m => m.name === 'MC')!
+    const visitor = new CallGraphVisitor(table, mkCallGraphContext(modules))
+    walkModule(visitor, mc)
+    const graph = visitor.graph
+
+    const foo = findDef(constMsg, 'Foo')
+    const inst = findInstance(mc, imp => imp.protoName === 'const_msg')
+
+    expect(graph.get(inst.id)?.toArray()).to.eql([constMsg.id, foo.id])
+    expect(graph.get(inst.id)?.has(inst.id)).to.equal(false)
+  })
+
+  it('still records a self-cycle for non-constructor overrides referencing the instantiated module', () => {
+    const code = dedent(
+      `module A {
+      |  const N: int
+      |  pure val Y = N + 1
+      |}
+      |module MC {
+      |  import A(N = Y).*
+      |}`
+    )
+
+    const [modules, table] = parse3phases(code)
+    const mc = modules.find(m => m.name === 'MC')!
+    const visitor = new CallGraphVisitor(table, mkCallGraphContext(modules))
+    walkModule(visitor, mc)
+    const graph = visitor.graph
+
+    const inst = findInstance(mc, imp => imp.protoName === 'A')
+
+    expect(graph.get(inst.id)?.has(inst.id)).to.equal(true)
+  })
 })

@@ -281,4 +281,22 @@ describe('flattenModules', () => {
 
     assertFlattenedModule(text)
   })
+
+  // Regression test for https://github.com/quint-co/quint/issues/1488
+  describe('can flatten an instance whose override uses sum-type constructors from the instantiated module (#1488)', () => {
+    const text = `module const_msg {
+      const MSG: Msg
+      type Msg = Foo(int) | Bar
+      val isBar = MSG == Bar
+    }
+
+    module MC {
+      import const_msg(MSG = Foo(1)).*
+      import const_msg(MSG = C::Bar) as C
+      val b1 = isBar
+      val b2 = C::isBar
+    }`
+
+    assertFlattenedModule(text)
+  })
 })

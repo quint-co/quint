@@ -49,6 +49,7 @@ export class Builder {
   initialNondetPicks: Map<string, RuntimeValue | undefined> = new Map()
   memo: Map<bigint, EvalFunction> = new Map()
   memoByInstance: Map<bigint, Map<bigint, EvalFunction>> = new Map()
+  buildingInstanceOverrides: Set<bigint> = new Set()
   namespaces: List<string> = List()
   varStorage: VarStorage
 
@@ -236,30 +237,54 @@ function buildUnderDefContext(
   // So, if variable x is updated, we update the instance's x, i.e. my_instance::my_module::x
   builder.namespaces = List(def.namespaces)
 
-  // Pre-compute as much as possible for the overrides: find the registers and find the expressions to evaluate
-  // so we don't need to look that up in runtime
-  const overrides: [Register, EvalFunction][] = instance.overrides.map(([param, expr]) => {
-    const id = builder.table.get(param.id)!.id
-    const register = builder.registerForConst(id, param.name)
+  try {
+    if (builder.buildingInstanceOverrides.has(instance.id)) {
+      // We are already building an override expression for this exact instance
+      // (e.g., an override referencing a sum-type constructor declared in the
+      // instantiated module). Avoid re-entering override compilation recursively.
+      return buildFunction()
+    }
 
-    // Build the expr as a pure val def so it gets properly cached
-    const purevalEval = buildDef(builder, { kind: 'def', qualifier: 'pureval', expr, name: param.name, id: param.id })
-    return [register, purevalEval]
-  })
+    // Pre-compute as much as possible for the overrides: find the registers and find the expressions to evaluate
+    // so we don't need to look that up in runtime
+    builder.buildingInstanceOverrides.add(instance.id)
+    let overrides: [Register, EvalFunction][]
+    try {
+      overrides = instance.overrides.map(([param, expr]) => {
+        const id = builder.table.get(param.id)!.id
+        const register = builder.registerForConst(id, param.name)
 
-  // Here, we have the right context to build the function. That is, all constants are pointing to the right registers,
-  // and all namespaces are set for unambiguous variable access and update.
-  const result = buildFunction()
+        // Build the expr as a pure val def so it gets properly cached
+        const purevalEval = buildDef(builder, {
+          kind: 'def',
+          qualifier: 'pureval',
+          expr,
+          name: param.name,
+          id: param.id,
+        })
+        return [register, purevalEval]
+      })
+    } finally {
+      builder.buildingInstanceOverrides.delete(instance.id)
+    }
 
-  // Restore the builder to its previous state
-  builder.namespaces = namespacesBefore
-  builder.memo = memoBefore
+    // Here, we have the right context to build the function. That is, all constants are pointing to the right
+    // registers, and all namespaces are set for unambiguous variable access and update.
+    const result = buildFunction()
 
-  // And then, in runtime, we only need to evaluate the override expressions, update the respective registers
-  // and then call the function that was built
-  return ctx => {
-    overrides.forEach(([register, evaluate]) => (register.value = evaluate(ctx)))
-    return result(ctx)
+    // And then, in runtime, we evaluate all override expressions before
+    // assigning registers (so an override referencing another instance of the
+    // same module cannot overwrite an earlier override's register) and then
+    // call the function that was built
+    return ctx => {
+      const values = overrides.map(([, evaluate]) => evaluate(ctx))
+      overrides.forEach(([register], i) => (register.value = values[i]))
+      return result(ctx)
+    }
+  } finally {
+    // Restore the builder to its previous state
+    builder.namespaces = namespacesBefore
+    builder.memo = memoBefore
   }
 }
 

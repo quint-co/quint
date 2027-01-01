@@ -5,11 +5,13 @@ import { resolve } from 'path'
 import JSONbig from 'json-bigint'
 import {
   compactSourceMap,
+  parse,
   parsePhase1fromText,
   parsePhase2sourceResolution,
   parsePhase3importAndNameResolution,
   parsePhase4toposort,
 } from '../../src/parsing/quintParserFrontend'
+import { analyzeModules } from '../../src/quintAnalyzer'
 import { lf } from 'eol'
 import { newIdGenerator } from '../../src/idGenerator'
 import { collectIds, parseMockedModule } from '../util'
@@ -585,5 +587,216 @@ describe('parse errors', () => {
 
   it('error on map syntax', () => {
     parseAndCompare('_1070mapSyntax')
+  })
+})
+
+// Regression tests for https://github.com/quint-co/quint/issues/1488
+describe('instance overrides with sum-type constructors (#1488)', () => {
+  function parseAndAnalyze(code: string) {
+    const gen = newIdGenerator()
+    const mainPath = fileSourceResolver().lookupPath('/', 'test.qnt')
+    const parsed = parse(gen, 'test.qnt', mainPath, code)
+    if (parsed.errors.length > 0) {
+      return { parseErrors: parsed.errors, analysisErrors: [] }
+    }
+    const [analysisErrors] = analyzeModules(parsed.table, parsed.modules)
+    return { parseErrors: parsed.errors, analysisErrors }
+  }
+
+  it('allows instantiating a constant with a nullary sum-type constructor from the same module', () => {
+    const code = `module const_msg {
+      const MSG: Msg
+      type Msg = Foo | Bar
+    }
+    module MC {
+      import const_msg(MSG = Foo).*
+    }`
+    const { parseErrors, analysisErrors } = parseAndAnalyze(code)
+    assert.isEmpty(parseErrors)
+    assert.isEmpty(analysisErrors)
+  })
+
+  it('allows instantiating a constant with a payload or polymorphic sum-type constructor', () => {
+    const code = `module const_msg {
+      const MSG: Msg
+      const OPT: Option[int]
+      type Msg = Foo(int) | Bar
+      type Option[a] = Some(a) | None
+      val x = MSG
+      val o = OPT
+    }
+    module MC {
+      import const_msg(MSG = Foo(1), OPT = Some(2)).*
+      val y = x
+    }`
+    const { parseErrors, analysisErrors } = parseAndAnalyze(code)
+    assert.isEmpty(parseErrors)
+    assert.isEmpty(analysisErrors)
+  })
+
+  it('allows qualified instantiation and multiple independent instances with sum-type constructors', () => {
+    const code = `module const_msg {
+      const MSG: Msg
+      type Msg = Foo(int) | Bar
+      val isBar = MSG == Bar
+    }
+    module MC {
+      import const_msg(MSG = C1::Foo(1)) as C1
+      import const_msg(MSG = C2::Bar) as C2
+      val b1 = C1::isBar
+      val b2 = C2::isBar
+    }`
+    const { parseErrors, analysisErrors } = parseAndAnalyze(code)
+    assert.isEmpty(parseErrors)
+    assert.isEmpty(analysisErrors)
+  })
+
+  it('allows let-bound values and type annotations inside an instance override', () => {
+    const code = `module const_msg {
+      const MSG: Msg
+      type Msg = Foo(int) | Bar
+      val x = MSG
+    }
+    module MC {
+      import const_msg(MSG = val m: Msg = Foo(7) { m }).*
+      val y = x
+    }`
+    const { parseErrors, analysisErrors } = parseAndAnalyze(code)
+    assert.isEmpty(parseErrors)
+    assert.isEmpty(analysisErrors)
+  })
+
+  it('allows an override referencing a helper from another module that instantiates the same module', () => {
+    const code = `module A {
+      type Msg = Foo | Bar
+      const M: Msg
+    }
+    module W {
+      import A(M = P::Foo) as P
+      pure val w = P::Bar
+    }
+    module MC {
+      import W.*
+      import A(M = w).*
+      val ok = M == Bar
+    }`
+    const { parseErrors, analysisErrors } = parseAndAnalyze(code)
+    assert.isEmpty(parseErrors)
+    assert.isEmpty(analysisErrors)
+  })
+
+  it('preserves typechecking for exported sibling instances', () => {
+    const code = `module B {
+      const K: int
+      pure val Z = K + 1
+    }
+    module A {
+      const N: int
+      import B(K = N) as b1
+      import B(K = 3) as b2
+      export b1
+      export b2
+      val r = N
+    }
+    module MC {
+      import A(N = b2::Z).*
+    }`
+    const { parseErrors, analysisErrors } = parseAndAnalyze(code)
+    assert.isEmpty(parseErrors)
+    assert.isEmpty(analysisErrors)
+  })
+
+  it('still reports QNT099 on direct, indirect, and overlapping-import cyclic overrides', () => {
+    const cases = [
+      `module A { const N: int }
+       module MC { import A(N = N).* }`,
+      `module A { const N: int }
+       module MC { import A(N = A1::N) as A1 }`,
+      `module A { const N: int }
+       module MC { import A(N = N).*  import A.N  val v = N == 1 }`,
+      `module A { const N: int  pure val Y = N + 1 }
+       module MC { import A(N = Y).*  import A.Y }`,
+      `module A { const N: int  pure val Y = N + 1 }
+       module MC { import A(N = Y).* }`,
+      `module const_msg {
+         const MSG: Msg
+         type Msg = Foo(int) | Bar
+         pure val N = match MSG { Foo(x) => x | Bar => 0 }
+       }
+       module MC { import const_msg(MSG = Foo(N)).* }`,
+      `module A { const N: int  pure val Y = N + 1 }
+       module MC { pure val myN = Y  import A(N = myN).* }`,
+      `module A {
+         type Msg = Foo(int) | Bar
+         const X: int
+         const Y: Msg
+       }
+       module MC {
+         import A(X = 1, Y = P::Bar) as P
+         import A(X = 10, Y = Q::Foo(P::X)) as Q
+       }`,
+      `module A {
+         type Msg = Foo | Bar
+         const M: Msg
+       }
+       module MC {
+         import A(M = P::Foo) as P
+         import A(M = P::Bar) as Q
+       }`,
+      `module A {
+         type Msg = Foo | Bar
+         const M: Msg
+       }
+       module MC {
+         pure val p = Q::Foo
+         pure val q = P::Bar
+         import A(M = p) as P
+         import A(M = q) as Q
+       }`,
+      `module A {
+         type Msg = Foo | Bar
+         const M: Msg
+       }
+       module B {
+         const K: int
+         val out = K
+       }
+       module MC {
+         pure val k = match P::Foo { Foo => 1 | Bar => 0 }
+         import B(K = k) as J
+         pure val m = if (J::out == 1) P::Foo else P::Bar
+         import A(M = m) as P
+       }`,
+      `module A {
+         type Msg = Foo | Bar
+         const X: int
+         const M: Msg
+       }
+       module MC {
+         pure val p = Q::Bar
+         import A(X = 1, M = p) as P
+         import A(X = 10, M = Q::Foo) as Q
+       }`,
+      `module A {
+         const N: int
+         const M: Msg
+         type Msg = Foo | Bar
+       }
+       module MC {
+         import A(N = 1, M = P::Bar) as P
+         pure val h = Foo
+         import A(N = 2, M = h).*
+         import A.N
+         val result = (P::N, h, N)
+       }`,
+    ]
+
+    cases.forEach(code => {
+      assert.include(
+        parseAndAnalyze(code).parseErrors.map(e => e.code),
+        'QNT099',
+        `Expected QNT099 for:\n${code}`
+      )
+    })
   })
 })

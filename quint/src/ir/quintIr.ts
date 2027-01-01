@@ -454,6 +454,51 @@ export function isDef(decl: QuintDeclaration): decl is QuintDef {
   return decl.kind !== 'instance' && decl.kind !== 'import' && decl.kind !== 'export'
 }
 
+/**
+ * Checks whether a definition is a closed sum-type variant constructor, i.e.,
+ * either a nullary constructor `val L = variant("L", Tup())` or a unary
+ * constructor `def L(p) = variant("L", p)`. Such definitions do not depend on
+ * any constants, state variables, or other user definitions.
+ */
+export function isSumTypeConstructor(def: { kind?: unknown; qualifier?: unknown; expr?: QuintEx }): def is QuintOpDef {
+  if (def.kind !== 'def' || !def.expr) {
+    return false
+  }
+
+  const expr = def.expr
+  // Nullary constructor: val/pure val L = variant("Label", Tup())
+  if (
+    (def.qualifier === 'val' || def.qualifier === 'pureval') &&
+    expr.kind === 'app' &&
+    expr.opcode === 'variant' &&
+    expr.args.length === 2 &&
+    expr.args[0].kind === 'str' &&
+    expr.args[1].kind === 'app' &&
+    expr.args[1].opcode === 'Tup' &&
+    expr.args[1].args.length === 0
+  ) {
+    return true
+  }
+
+  // Unary (payload) constructor: def/pure def L(p) = variant("Label", p)
+  if (
+    (def.qualifier === 'def' || def.qualifier === 'puredef') &&
+    expr.kind === 'lambda' &&
+    expr.params.length === 1 &&
+    expr.params[0].name !== '_' &&
+    expr.expr.kind === 'app' &&
+    expr.expr.opcode === 'variant' &&
+    expr.expr.args.length === 2 &&
+    expr.expr.args[0].kind === 'str' &&
+    expr.expr.args[1].kind === 'name' &&
+    expr.expr.args[1].name === expr.params[0].name
+  ) {
+    return true
+  }
+
+  return false
+}
+
 export function qualifier(decl: QuintImport | QuintInstance | QuintExport): string | undefined {
   if (decl.kind === 'instance') {
     return decl.qualifiedName

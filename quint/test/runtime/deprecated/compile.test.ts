@@ -1239,6 +1239,76 @@ describe('compiling specs to runtime values', () => {
       assert.deepEqual(outcome.bestTraces[0].states.map(expressionToString), ['Rec("n", 0)', 'Rec("n", 1)'])
     })
   })
+
+  // Regression tests for https://github.com/quint-co/quint/issues/1488
+  describe('instance overrides with sum-type constructors (#1488)', () => {
+    function evalInModule(code: string, exprText: string): string {
+      const mockLookupPath = fileSourceResolver(new Map()).lookupPath('/', './mock')
+      const { resolver, sourceMap, errors } = parse(idGen, '<test>', mockLookupPath, code)
+      assert.isEmpty(errors, errors.map(quintErrorToString).join(', '))
+
+      const parseResult = parseExpressionOrDeclaration(exprText, '<input>', idGen, sourceMap)
+      if (parseResult.kind !== 'expr') {
+        assert.fail(`Expected an expression, found ${parseResult.kind}`)
+      }
+      walkExpression(resolver, parseResult.expr)
+      assert.isEmpty(resolver.errors, resolver.errors.map(quintErrorToString).join(', '))
+
+      const rng = newRng()
+      const evaluator = new Evaluator(resolver.table, newTraceRecorder(0, rng), rng)
+      const result = evaluator.evaluate(parseResult.expr)
+      assert.isTrue(result.isRight(), result.isLeft() ? quintErrorToString(result.value) : '')
+      return expressionToString(result.unwrap())
+    }
+
+    it('evaluates nullary, payload, polymorphic, qualified, and let-bound sum-type overrides', () => {
+      const code = dedent(
+        `module const_msg {
+        |  const MSG: Msg
+        |  type Msg = Foo | Bar
+        |  val isFoo = MSG == Foo
+        |}
+        |module const_payload {
+        |  const PMSG: PMsg
+        |  type PMsg = Num(int) | Empty
+        |  val getNum = match PMSG { Num(n) => n | Empty => 0 }
+        |}
+        |module const_poly {
+        |  const OPT: Option[int]
+        |  type Option[a] = Some(a) | None
+        |  val getOpt = match OPT { Some(n) => n | None => -1 }
+        |}
+        |module MC {
+        |  import const_msg(MSG = Foo).*
+        |  import const_msg(MSG = C::Bar) as C
+        |  import const_payload(PMSG = val m: PMsg = Num(42) { m }).*
+        |  import const_poly(OPT = Some(7)).*
+        |}`
+      )
+
+      assert.equal(evalInModule(code, 'isFoo and not(C::isFoo) and getNum == 42 and getOpt == 7'), 'true')
+    })
+
+    it('preserves override evaluation order when referencing constants from another module instance', () => {
+      const code = dedent(
+        `module A {
+        |  const X: int
+        |  const Y: int
+        |  pure val pair = (X, Y)
+        |}
+        |module W {
+        |  import A(X = 1, Y = 2) as P
+        |  pure val w = P::X
+        |}
+        |module MC {
+        |  import W.*
+        |  import A(Y = w, X = 10).*
+        |}`
+      )
+
+      assert.equal(evalInModule(code, 'pair == (10, 1)'), 'true')
+    })
+  })
 })
 
 // Simulate `init` and `step` of `context` 10 times for 5 steps, checking `inv` and the observations,
