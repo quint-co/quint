@@ -430,6 +430,23 @@ q_step == altStep
 q_inv == altInv
 ```
 
+### Prints `powerset` and `flatten` in parentheses when they are operands
+
+SANY requires them, since `SUBSET` and `UNION` have the same precedence as `\` and `\union`.
+
+<!-- !test in prints SUBSET and UNION operands -->
+```
+for inv in 'powerset(Set(n)).exclude(Set()) == Set()' 'Set(Set(n)).flatten().union(Set(1)) == Set()'; do
+  quint compile --target tlaplus --invariant "$inv" ./testFixture/apalache/violateOnFive.qnt | grep q_inv
+done
+```
+
+<!-- !test out prints SUBSET and UNION operands -->
+```
+q_inv == (SUBSET {n}) \ {} = {}
+q_inv == (UNION {{n}}) \union {1} = {}
+```
+
 ### Test that we can compile to TLA+ of the expected form, specifying `--main`
 
 <!-- !test in can convert ApalacheCompliation.qnt to TLA+ with alt main -->

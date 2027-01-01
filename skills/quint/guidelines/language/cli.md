@@ -131,7 +131,7 @@ A `[FAIL]` shows which `.expect()` failed and the state at failure.
 ## `quint verify` — Apalache (Exhaustive)
 
 Apalache checks all states reachable within `--max-steps` in bounded mode.
-Apalache 0.62.x requires Java 21 or later. For a finite instance without a
+Apalache 0.63.x requires Java 21 or later. For a finite instance without a
 step limit, see the [TLC instructions](../verification/methods.md#offline-checks).
 
 ```bash
