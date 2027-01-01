@@ -13,9 +13,13 @@
  * @module
  */
 
+import fs from 'fs'
+import { chmod } from 'fs/promises'
 import path from 'path'
 import os from 'os'
+import { pipeline } from 'stream/promises'
 import chalk from 'chalk'
+import * as tar from 'tar'
 import { rustEvaluatorDir } from '../config'
 import { releaseTarget } from '../download'
 
@@ -103,17 +107,14 @@ async function fetchEvaluator(version: string, assetName: string, executable: st
  * @param {string} evaluatorDir - The path to the evaluator directory.
  * @throws Will throw an error if the asset format is unsupported.
  */
-async function extractAsset(executable: string, assetName: string, assetPath: string, evaluatorDir: string) {
-  const util = require('util')
-  const exec = util.promisify(require('child_process').exec)
-
+export async function extractAsset(executable: string, assetName: string, assetPath: string, evaluatorDir: string) {
   console.log(chalk.gray(`  Extracting ${assetPath}...`))
 
   const executablePath = path.join(evaluatorDir, executable)
 
   if (assetName.endsWith('.tar.gz')) {
-    await exec(`tar -xzf ${assetPath} -C ${evaluatorDir} `)
-    await exec(`chmod +x ${executablePath}`)
+    await pipeline(fs.createReadStream(assetPath), tar.extract({ cwd: evaluatorDir, strict: true }))
+    await chmod(executablePath, 0o755)
   } else if (assetName.endsWith('.zip')) {
     // For Windows, use a simple unzip command (requires unzip to be installed)
     // You might want to use a JavaScript unzip library for better compatibility
