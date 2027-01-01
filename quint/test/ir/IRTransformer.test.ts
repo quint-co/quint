@@ -3,8 +3,11 @@ import { assert } from 'chai'
 import { buildModuleWithDecls } from '../builders/ir'
 import { QuintDeclaration, QuintDef, QuintEx, isDef } from '../../src/ir/quintIr'
 import { moduleToString } from '../../src/ir/IRprinting'
-import { IRTransformer, transformModule } from '../../src/ir/IRTransformer'
-import { ConcreteRow, QuintType } from '../../src/ir/quintTypes'
+import { IRTransformer, transformModule, transformType } from '../../src/ir/IRTransformer'
+import { ConcreteRow, QuintBoolType, QuintIntType, QuintStrType, QuintType } from '../../src/ir/quintTypes'
+import { parseTypeOrThrow } from '../../src/types/parser'
+import { typeToString } from '../../src/ir/IRprinting'
+import cloneDeep from 'lodash.clonedeep'
 
 const quintModule = buildModuleWithDecls([
   'var a: int',
@@ -142,6 +145,27 @@ describe('enterType', () => {
     ])
 
     assert.deepEqual(moduleToString(result), moduleToString(expectedModule))
+  })
+})
+
+describe('transformType', () => {
+  it('leaves the type it is given unchanged, at every depth', () => {
+    class TestTransformer implements IRTransformer {
+      exitLiteralType(type: QuintBoolType | QuintIntType | QuintStrType): QuintBoolType {
+        return { kind: 'bool', id: type.id }
+      }
+    }
+
+    const type = parseTypeOrThrow('{ a: int, b: Set[{ c: str -> List[int], d: (int, str) }], e: { f: { g: int } } }')
+    const before = cloneDeep(type)
+
+    const result = transformType(new TestTransformer(), type)
+
+    assert.deepEqual(type, before)
+    assert.deepEqual(
+      typeToString(result),
+      '{ a: bool, b: Set[{ c: (bool -> List[bool]), d: (bool, bool) }], e: { f: { g: bool } } }'
+    )
   })
 })
 

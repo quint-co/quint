@@ -1,0 +1,26 @@
+{"start":{"actionLabels":["add","reset"],"ideProtocol":1}}
+{"compilationStatus":{"status":"none"},"details":{"modelCheck":{"metrics":{"actionStats":[{"distinctStates":2,"label":{"$veil":"ctor","args":[],"name":"add","type":"Label"},"statesGenerated":2},{"distinctStates":1,"label":{"$veil":"ctor","args":[],"name":"reset","type":"Label"},"statesGenerated":1}],"allActionLabels":[],"diameter":0,"distinctStates":5,"history":[],"queue":4,"statesFound":5}}},"elapsedMs":0,"isCancelled":false,"isRunning":true,"startTimeMs":198856480,"status":"Running..."}
+{"compilationStatus":{"status":"none"},"details":{"modelCheck":{"metrics":{"actionStats":[{"distinctStates":4,"label":{"$veil":"ctor","args":[],"name":"add","type":"Label"},"statesGenerated":6},{"distinctStates":1,"label":{"$veil":"ctor","args":[],"name":"reset","type":"Label"},"statesGenerated":3}],"allActionLabels":[],"diameter":1,"distinctStates":7,"history":[],"queue":4,"statesFound":11}}},"elapsedMs":1,"isCancelled":false,"isRunning":true,"startTimeMs":198856480,"status":"Running..."}
+{"compilationStatus":{"status":"none"},"details":{"modelCheck":{"metrics":{"actionStats":[{"distinctStates":4,"label":{"$veil":"ctor","args":[],"name":"add","type":"Label"},"statesGenerated":6},{"distinctStates":1,"label":{"$veil":"ctor","args":[],"name":"reset","type":"Label"},"statesGenerated":3}],"allActionLabels":[],"diameter":1,"distinctStates":7,"history":[],"queue":3,"statesFound":11}}},"elapsedMs":1,"isCancelled":false,"isRunning":true,"startTimeMs":198856480,"status":"Running..."}
+{"violation": {"violates": ["belowThree"], "kind": "safety_failure"},
+ "trace":
+ {"theory": {"type": "Theory", "fields": [], "$veil": "record"},
+  "states":
+  [{"transition": "after_init",
+    "index": 0,
+    "fields":
+    {"type": "State",
+     "fields":
+     [{"value": 1, "name": "n"}, {"value": "\"one\"", "name": "last"}],
+     "$veil": "record"},
+    "choices": [{"value": 1, "name": " «init~branch» "}]},
+   {"transition": {"type": "Label", "name": "add", "args": [], "$veil": "ctor"},
+    "index": 1,
+    "fields":
+    {"type": "State",
+     "fields":
+     [{"value": 3, "name": "n"}, {"value": "\"add\"", "name": "last"}],
+     "$veil": "record"},
+    "choices": [{"value": 2, "name": " «k~53» "}]}]},
+ "state_fingerprint": 74109524401849788,
+ "result": "found_violation"}

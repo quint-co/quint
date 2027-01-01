@@ -98,6 +98,15 @@ impl Storage {
         self.clear_caches();
     }
 
+    /// Unset all current and next state variables and clear the MBT
+    /// metadata, so that the next evaluation starts from an empty state.
+    pub fn reset(&mut self) {
+        for register in self.vars.values().chain(self.next_vars.values()) {
+            register.borrow_mut().value = None;
+        }
+        self.clear_metadata();
+    }
+
     /// Record the name of an action being executed.
     /// Only sets the action name if tracking is enabled and no action has been recorded yet.
     pub fn track_action(&mut self, name: QuintName) {

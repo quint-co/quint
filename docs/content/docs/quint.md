@@ -343,6 +343,16 @@ variables on the traces it produces:
   last `any` was called (or since the start, if there were no `any` calls in the
   step).
 
+`quint verify --backend veil --mbt` writes the same two variables in each state
+of a counterexample to an invariant, and of an execution that reaches an
+`--observation`, with the values that the simulator would record for the steps
+of that execution. A lasso, the counterexample to a `--temporal` property that
+ends in a loop, gets neither. With another backend, `quint verify` refuses
+`--mbt`. The Veil backend also refuses it for a spec whose initializer or step
+reaches a `nondet` of a polymorphic type, such as `nondet w = Set(v).oneOf()`
+in an action `touch(v)`: it reads each pick at the type that Quint infers for
+its `nondet`.
+
 Keep in mind that this is an experimental flag and it is specially subject to
 changes in its behavior.
 
@@ -524,6 +534,26 @@ contains an error message in JSON:
    ```
 
    The errors and warnings are written in the format of [ADR002][].
+
+With `--backend veil`, a search of the invariants that finds no violation
+writes three numbers about the state graph to the file of `--out`, also when an
+`--observation` is not reached:
+
+ - `exploredStates`: the states that the model checker explored.
+ - `exploredTransitions`: the transitions that it explored. TLC's "states
+   generated" adds the initial states to this number. TLC also counts a
+   transition more than once when its guard holds in more than one way: once
+   for each disjunct of an `or` that holds, and once for each value that
+   satisfies an `exists`. Veil counts it once.
+ - `diameter`: the number of steps of the longest of the shortest executions
+   that reach each state. TLC, run with one worker, prints this number plus one
+   as the depth of the state graph, since it counts the states of an execution,
+   not its steps. The TLC Toolbox shows that depth as the diameter. With several
+   workers, TLC's depth is only an estimate.
+
+A check of `--temporal` properties writes none of these numbers about its own
+search. When the invariants hold and a temporal property then fails, `--out`
+writes the numbers of the search of the invariants beside the violation.
 
 ### Invariants and observations
 
