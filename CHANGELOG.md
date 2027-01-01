@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- `quint verify --backend tlc` reports an error when the checked spec uses `apalache::generate`, instead of checking it as the empty set
+
 ### Security
 
 ## v0.35.1 -- 2026-12-23
