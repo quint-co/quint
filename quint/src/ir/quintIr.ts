@@ -454,6 +454,14 @@ export function isDef(decl: QuintDeclaration): decl is QuintDef {
   return decl.kind !== 'instance' && decl.kind !== 'import' && decl.kind !== 'export'
 }
 
+/** The prefix of the definition that holds the right-hand side of a destructuring `val`, such as `val (a, b) = e`. */
+export const DESTRUCTURING_TEMP_PREFIX = 'quintDestructTemp'
+
+/** Whether a definition holds the right-hand side of a destructuring `val`, rather than one of the names it binds. */
+export function isDestructuringTemp(decl: QuintDeclaration): boolean {
+  return decl.kind === 'def' && decl.name.startsWith(DESTRUCTURING_TEMP_PREFIX)
+}
+
 export function qualifier(decl: QuintImport | QuintInstance | QuintExport): string | undefined {
   if (decl.kind === 'instance') {
     return decl.qualifiedName
