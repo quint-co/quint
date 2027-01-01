@@ -169,7 +169,7 @@ module Paxos {
           Q.forall(a => Q1b.exists(m => m.acceptor == a)),
           or {
               Q1bv == Set(),
-              Q1bv.exists(m => or {
+              Q1bv.exists(m => and {
                   m.mval == v,
                   Q1bv.forall(mm => m.mbal >= mm.mbal)
               })
