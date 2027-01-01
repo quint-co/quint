@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- Fixed a spurious cyclic declaration error (`QNT099`) and evaluator stack overflow when instantiating a module constant with a sum-type constructor declared in the same module (#1488)
+
 ### Security
 
 ## v0.35.1 -- 2026-12-23

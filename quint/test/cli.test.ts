@@ -239,6 +239,90 @@ describe('runTests when no definitions match', () => {
     result.mapLeft(err => assertNoMatchDiagnostic(err))
   })
 
+  it('runs tests for instances overriding constants with sum-type constructors on both backends (#1488)', async () => {
+    const spec = `
+module const_msg {
+  const MSG: Msg
+  type Msg = Foo | Bar
+  val isFoo = MSG == Foo
+}
+module const_payload {
+  const PMSG: PMsg
+  type PMsg = Num(int) | Empty
+  val getNum = match PMSG { Num(n) => n | Empty => 0 }
+}
+module W {
+  import const_msg(MSG = P::Foo) as P
+  pure val w = P::Bar
+}
+module const_pair {
+  const X: int
+  const M: Msg
+  type Msg = Foo | Bar
+}
+module WPair {
+  import const_pair(X = 1, M = P::Foo) as P
+  pure val w = P::Bar
+}
+module MC {
+  import W.*
+  import WPair as WP
+  import const_msg(MSG = Foo).*
+  import const_msg(MSG = C::Bar) as C
+  import const_msg(MSG = w) as FromW
+  import const_payload(PMSG = val m: PMsg = Num(42) { m }).*
+  import const_pair(X = 10, M = WP::w) as Pair1
+  import const_pair(M = WP::w, X = 10) as Pair2
+  run sumTypeOverrideTest = assert(
+    isFoo and
+      not(C::isFoo) and
+      not(FromW::isFoo) and
+      getNum == 42 and
+      MSG == Foo and
+      C::MSG == C::Bar and
+      Pair1::X == 10 and
+      Pair1::M == Pair1::Bar and
+      Pair2::X == 10 and
+      Pair2::M == Pair2::Bar
+  )
+}
+`
+    for (const backend of ['rust', 'typescript'] as const) {
+      const typechecked = await typecheckModule('const_msg_1488', spec, { main: 'MC', backend, seed: 1n })
+      const result = await runTests(typechecked)
+      assert.isTrue(result.isRight(), `expected ${backend} backend tests to pass`)
+      result.map(stage => {
+        assert.deepEqual(stage.passed, ['sumTypeOverrideTest'])
+        assert.isEmpty(stage.failed)
+      })
+    }
+  })
+
+  it('preserves instance context for non-override sum-type constructors with overlapping imports on both backends (#1488)', async () => {
+    const spec = `
+module A {
+  const N: int
+  type Msg = Foo | Bar
+}
+module MC {
+  import A(N = 1) as P
+  import A(N = 2).*
+  import A.N
+  val result = (P::N, Foo, N)
+  run checkTest = assert(result == (1, Foo, 2))
+}
+`
+    for (const backend of ['rust', 'typescript'] as const) {
+      const typechecked = await typecheckModule('const_overlap_1488', spec, { main: 'MC', backend, seed: 1n })
+      const result = await runTests(typechecked)
+      assert.isTrue(result.isRight(), `expected ${backend} backend tests to pass`)
+      result.map(stage => {
+        assert.deepEqual(stage.passed, ['checkTest'])
+        assert.isEmpty(stage.failed)
+      })
+    }
+  })
+
   it('runs definitions ending in Test when --match is omitted', async () => {
     const typechecked = await typecheckModule('trap1', defaultMatchModule, { seed: 1n })
     const result = await runTests(typechecked)

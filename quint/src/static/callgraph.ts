@@ -13,7 +13,7 @@ import { Map, Record, Set } from 'immutable'
 import type { RecordOf } from 'immutable'
 
 import { IRVisitor } from '../ir/IRVisitor'
-import { LookupTable } from '../names/base'
+import { LookupDefinition, LookupTable } from '../names/base'
 import {
   QuintApp,
   QuintDeclaration,
@@ -23,6 +23,7 @@ import {
   QuintInstance,
   QuintModule,
   QuintName,
+  isSumTypeConstructor,
 } from '../ir/quintIr'
 import { QuintConstType } from '../ir/quintTypes'
 
@@ -68,6 +69,11 @@ export type CallGraphContext = {
    * the module id, where it has been defined.
    */
   definedAt: Map<bigint, QuintModule>
+
+  /**
+   * For every declaration in a set of modules, map its id to the declaration.
+   */
+  declsById: Map<bigint, QuintDeclaration>
 }
 
 /**
@@ -78,6 +84,7 @@ export type CallGraphContext = {
 export function mkCallGraphContext(modules: QuintModule[]): CallGraphContext {
   type ImportsMap = Map<ImportKeyRecordType, Set<bigint>>
   type DefinedAtMap = Map<bigint, QuintModule>
+  type DeclsByIdMap = Map<bigint, QuintDeclaration>
 
   function collectImports(inMap: ImportsMap, mod: QuintModule): ImportsMap {
     // add a single import to the imports map
@@ -108,11 +115,16 @@ export function mkCallGraphContext(modules: QuintModule[]): CallGraphContext {
     return mod.declarations.reduce((map, decl) => map.set(decl.id, mod), map)
   }
 
+  function collectDeclsById(map: DeclsByIdMap, mod: QuintModule): DeclsByIdMap {
+    return mod.declarations.reduce((map, decl) => map.set(decl.id, decl), map)
+  }
+
   const definedAt = modules.reduce(collectDefinedAt, Map())
+  const declsById = modules.reduce(collectDeclsById, Map())
   const importsByName = modules.reduce(collectImports, Map())
   const modulesByName = modules.reduce((map, mod) => map.set(mod.name, mod), Map<string, QuintModule>())
 
-  return { modulesByName, importsByName, definedAt }
+  return { modulesByName, importsByName, definedAt, declsById }
 }
 
 /**
@@ -209,7 +221,7 @@ export class CallGraphVisitor implements IRVisitor {
     const lookupDef = this.lookupTable.get(app.id)
     if (lookupDef) {
       this.graphAddOne(lookupDef.id)
-      this.graphAddImports(lookupDef.id)
+      this.graphAddImports(lookupDef)
     }
   }
 
@@ -218,7 +230,7 @@ export class CallGraphVisitor implements IRVisitor {
     const lookupDef = this.lookupTable.get(name.id)
     if (lookupDef) {
       this.graphAddOne(lookupDef.id)
-      this.graphAddImports(lookupDef.id)
+      this.graphAddImports(lookupDef)
     }
   }
 
@@ -228,7 +240,7 @@ export class CallGraphVisitor implements IRVisitor {
       const lookupDef = this.lookupTable.get(tp.id)
       if (lookupDef) {
         this.graphAddOne(lookupDef.id)
-        this.graphAddImports(lookupDef.id)
+        this.graphAddImports(lookupDef)
       }
     }
   }
@@ -246,13 +258,36 @@ export class CallGraphVisitor implements IRVisitor {
   // if the referenced operator is defined in another module
   // via a definition with originId,
   // add a dependency of occurenceId on the corresponding import
-  private graphAddImports(originId: bigint) {
+  private graphAddImports(lookupDef: LookupDefinition) {
+    const originId = lookupDef.id
     const hostModule = this.context.definedAt.get(originId)
     if (hostModule && hostModule.id !== this.currentModuleId) {
       const key = mkImportKey(this.currentModuleId, hostModule.name)
       const imports = this.context.importsByName.get(key)
       if (imports !== undefined) {
-        this.stack.forEach(def => this.graphAddAll(def.id, imports))
+        // Type definitions and closed sum-type constructors do not depend on
+        // instance overrides, so referencing them directly inside an override
+        // of the same instance (e.g., `import const_msg(MSG = Foo).*`) does not
+        // create a cycle. Keep the edge for references outside an instance's
+        // overrides and for references to constructors imported from a
+        // *different* sibling instance (e.g., `import A(M = P::Bar) as Q`),
+        // since cross-instance override references are not supported by
+        // flattening.
+        const isInstanceIndependent = lookupDef.kind === 'typedef' || isSumTypeConstructor(lookupDef)
+        const stackInstance = this.stack.find(d => d.kind === 'instance')
+        const effectiveImports =
+          isInstanceIndependent && stackInstance !== undefined
+            ? imports.filter(id => {
+                const decl = this.context.declsById.get(id)
+                if (decl?.kind !== 'instance') {
+                  return true
+                }
+                return lookupDef.importedFrom?.kind === 'instance' && lookupDef.importedFrom.id !== stackInstance.id
+              })
+            : imports
+        if (!effectiveImports.isEmpty()) {
+          this.stack.forEach(def => this.graphAddAll(def.id, effectiveImports))
+        }
       }
     }
   }
