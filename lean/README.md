@@ -197,7 +197,7 @@ own path and line. A check fails when any file of the proof has an error, even w
 the check reads is proved, since the proof is not finished. Lean's other messages about the files of the
 proof, such as the output of `#check`, are reported as well.
 
-The reference `skills/quint-verification/references/lean-proofs.md` of the `quint-verification` skill
+The [Lean proof guide](../skills/quint/guidelines/verification/lean-proofs.md)
 says how a proof is laid out so that it stays short. It also lists the calls of `grind` that close
 lemmas, and the facts of the embedding that a proof runs into.
 
