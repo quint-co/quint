@@ -20,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 ### Security
 
+- Extract Rust evaluator `.tar.gz` archives with `tar.extract` and `fs/promises.chmod` instead of shell `exec`, preventing OS command injection and broken installs when `QUINT_HOME` or the home directory contains spaces or shell metacharacters (#1933)
+
 ## v0.35.1 -- 2026-12-23
 
 ### Added
