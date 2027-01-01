@@ -116,6 +116,20 @@ first type: "tup"
 first effect: "concrete"
 ```
 
+### Documentation is output to `--out` only with docs command
+
+<!-- !test in docs output only to out -->
+```
+quint docs --out docs-out-example.json ./testFixture/_1032docstrings.qnt
+jq -r '.documentation.docstrings.x.documentation' < docs-out-example.json
+rm docs-out-example.json
+```
+
+<!-- !test out docs output only to out -->
+```
+Docstring for var
+```
+
 
 ### No error output on stdout when typechecking fails with `--out`
 
