@@ -13,7 +13,6 @@
  * @module
  */
 
-import { isDeepStrictEqual as isEqual } from 'node:util'
 import { qualifierToString } from '../ir/IRprinting'
 import { IRVisitor, walkDeclaration } from '../ir/IRVisitor'
 import { QuintError } from '../quintError'
@@ -323,27 +322,29 @@ function modeForEffect(scheme: EffectScheme, annotatedMode: OpQualifier): [OpQua
 }
 
 /*
- * If there is a entity with an effect in the results that is not present on the
+ * If there is an entity with an effect in the results that is not present on the
  * parameters, then the operator is adding that and this should
- * promote the operators mode.
+ * promote the operator's mode.
  *
  * For example, an operator with the effect `(Read[v]) => Read[v, 'x']` is adding `Read['x']`
  * to the parameter effect and should be promoted to `def`.
+ *
+ * A concrete state variable in a parameter effect may have been introduced by
+ * the operator's own body (for example via `any { p, x' = 1 }`,
+ * `if (c) p else x' = 1`, `p.then(x' = 1)`, or `f(x) + x`), and the inferred
+ * effect does not retain enough information to distinguish that from propagation.
+ * Concrete state variables in `resultEntity` are therefore conservatively
+ * retained as added so the operator's own reads, updates, or temporal effects
+ * cannot be hidden.
  */
 function addedEntities(paramEntities: Entity[], resultEntity: Entity): Entity[] {
   switch (resultEntity.kind) {
     case 'union':
       return resultEntity.entities.flatMap(entity => addedEntities(paramEntities, entity))
-    case 'concrete': {
-      const vars = resultEntity.stateVariables.filter(v => !paramEntities.some(p => isEqual(p, v)))
-      if (vars.length === 0) {
-        return []
-      }
-
-      return [{ kind: 'concrete', stateVariables: vars }]
-    }
+    case 'concrete':
+      return resultEntity.stateVariables.length === 0 ? [] : [resultEntity]
     case 'variable':
-      return !paramEntities.some(p => isEqual(p, resultEntity)) ? [resultEntity] : []
+      return !paramEntities.some(p => p.kind === 'variable' && p.name === resultEntity.name) ? [resultEntity] : []
   }
 }
 

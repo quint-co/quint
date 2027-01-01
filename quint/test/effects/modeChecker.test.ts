@@ -464,4 +464,44 @@ describe('checkModes', () => {
       ]
     )
   })
+
+  it('rejects overly strict modes when parameter effects unify with concrete state variables (#1934)', () => {
+    const defs = [
+      'type T = | A(int) | B(int)',
+      "pure def inAny(p) = any { p, x' = 1 }",
+      "pure def inIf(c, p) = if (c) p else x' = 1",
+      "def inThen(p) = p.then(x' = 1)",
+      "pure def inMatch(v, p) = match v { | A(_) => p | B(_) => x' = 1 }",
+      "pure def inNotAny(p) = not(any { p, x' = 1 })",
+      'pure def inHigherOrder(f) = f(x) + x',
+    ]
+
+    const [errors, _suggestions] = checkMockedDefs(defs)
+
+    const messages = [...errors.values()].map(e => e.message)
+    assert.sameMembers(messages, [
+      "pure def operators may not interact with state variables, but operator `inAny` updates variables 'x'. Use action instead.",
+      "pure def operators may not interact with state variables, but operator `inIf` updates variables 'x'. Use action instead.",
+      "def operators may only read state variables, but operator `inThen` updates variables 'x'. Use action instead.",
+      "pure def operators may not interact with state variables, but operator `inMatch` updates variables 'x'. Use action instead.",
+      'Using an action as an argument of `not` is only allowed in temporal definitions, but it is used in pure def `inNotAny`.',
+      "pure def operators may not interact with state variables, but operator `inHigherOrder` reads variables 'x'. Use def instead.",
+    ])
+  })
+
+  it('keeps action, def, and temporal modes without suggesting stricter modes when parameter effects unify with concrete state variables (#1934)', () => {
+    const defs = [
+      "action inAny(p) = any { p, x' = 1 }",
+      "action inIf(c, p) = if (c) p else x' = 1",
+      "action inThen(p) = p.then(x' = 1)",
+      "temporal inNotAny(p) = not(any { p, x' = 1 })",
+      'def inHigherOrder(f) = f(x) + x',
+      'pure def pureBranch(c, a, b) = if (c) a else b',
+    ]
+
+    const [errors, suggestions] = checkMockedDefs(defs)
+
+    assert.isEmpty(errors, `Should find no errors, found: ${[...errors.values()].map(quintErrorToString)}`)
+    assert.deepEqual(suggestions.size, 0)
+  })
 })
