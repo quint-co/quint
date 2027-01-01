@@ -95,6 +95,8 @@ export type ErrorCode =
   | 'QNT408'
   /* QNT409: Init cannot be converted to TLA+ */
   | 'QNT409'
+  /* QNT410: Names collide in TLA+ */
+  | 'QNT410'
   /* QNT500: Uninitialized constant */
   | 'QNT500'
   /* QNT501: Internal compiler error */

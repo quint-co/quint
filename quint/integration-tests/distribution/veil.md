@@ -45,11 +45,11 @@ rm -rf "$quint_home"
 Downloading elan v4.2.4... done.
 Setting up Veil in (workspace): Lake downloads Lean, Veil and its dependencies, and builds them. This happens once and takes a while.
 [Veil] Running Veil's model checker, which is compiled at the first check of a spec...
-[Veil] Explored 5 states.
+[Veil] Explored 5 states and 4 transitions, with a diameter of 4.
 [ok] No violation found (duration).
 Use --verbosity to produce more (or less) output.
 [Veil] Running Veil's model checker, which is compiled at the first check of a spec...
-[Veil] Explored 5 states.
+[Veil] Explored 5 states and 4 transitions, with a diameter of 4.
 [ok] No violation found (duration).
 Use --verbosity to produce more (or less) output.
 ```

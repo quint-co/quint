@@ -73,9 +73,10 @@ struct RunArgs {
     #[argh(option, default = "10")]
     max_steps: usize,
 
-    /// the maximum number of runs to attempt before giving up (default: 10_000)
-    #[argh(option, default = "10000")]
-    max_samples: usize,
+    /// the maximum number of runs to attempt before giving up (default: 1 if
+    /// --seed is supplied, 10000 otherwise)
+    #[argh(option)]
+    max_samples: Option<usize>,
 
     /// how many traces to generate (only affects output to out-itf) (default: 1)
     #[argh(option, default = "1")]
@@ -270,6 +271,16 @@ fn run_simulation(args: RunArgs) -> eyre::Result<()> {
         bail!("File not found: {}", args.file.display());
     }
 
+    let max_samples = args
+        .max_samples
+        .unwrap_or_else(|| default_max_samples(args.seed));
+    if args.n_traces > max_samples {
+        bail!(
+            "--n-traces ({}) cannot be greater than --max-samples ({max_samples}).",
+            args.n_traces
+        );
+    }
+
     log!("Parsing", "Parsing file: {}", args.file.display());
     let parsed = helpers::parse_from_path(
         &args.file,
@@ -284,7 +295,7 @@ fn run_simulation(args: RunArgs) -> eyre::Result<()> {
     log!("Simulation", "Starting simulation");
     let config = SimulationConfig {
         steps: args.max_steps,
-        samples: args.max_samples,
+        samples: max_samples,
         n_traces: args.n_traces,
         seed: args.seed,
         store_metadata: args.mbt,
@@ -312,6 +323,15 @@ fn run_simulation(args: RunArgs) -> eyre::Result<()> {
 
     log!("Elapsed", "{elapsed:.2?}");
     Ok(())
+}
+
+/// The default for `--max-samples`, as in the `quint` CLI: a single sample
+/// when a seed is given, so that the run repeats the sample with that seed.
+fn default_max_samples(seed: Option<u64>) -> usize {
+    match seed {
+        Some(_) => 1,
+        None => 10_000,
+    }
 }
 
 /// Reads input from standard input (STDIN), parses it, and performs a simulation based on the parsed input.
@@ -665,5 +685,16 @@ fn to_sim_output(
                 violated_invariants: vec![],
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_max_samples_depends_on_seed() {
+        assert_eq!(default_max_samples(Some(42)), 1);
+        assert_eq!(default_max_samples(None), 10_000);
     }
 }
