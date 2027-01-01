@@ -378,7 +378,7 @@ const verifyCmd = {
         default: false,
       })
       .option('inductive-invariant', {
-        desc: 'inductive invariant to check. Can be used together with ordinary invariants.',
+        desc: 'inductive invariant to check (apalache and veil backends only). Can be used together with ordinary invariants.',
         type: 'string',
       })
       .option('proofs', {
