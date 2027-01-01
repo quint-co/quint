@@ -246,7 +246,7 @@ Options:
                  names), instead of the invariant definitions of the main
                  module. All invariants are combined with AND and checked
                  together, with detailed reporting of which ones were violated
-                                                           [array] [default: []]
+                                                                         [array]
   --invariant    invariant to check, instead of the invariant definitions of
                  the main module: a definition name or an expression. Can be
                  used together with --invariants                        [string]
@@ -438,7 +438,7 @@ Options:
                          names), instead of the invariant definitions of the
                          main module. All invariants are combined with AND and
                          checked together, with detailed reporting of which ones
-                         were violated                     [array] [default: []]
+                         were violated                                   [array]
   --no-invariant         check no invariants, including the invariant
                          definitions of the main module
                                                       [boolean] [default: false]

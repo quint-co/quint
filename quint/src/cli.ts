@@ -307,7 +307,6 @@ const runCmd = {
       .option('invariants', {
         desc: 'space separated list of invariants to check (definition names), instead of the invariant definitions of the main module. All invariants are combined with AND and checked together, with detailed reporting of which ones were violated',
         type: 'array',
-        default: [],
       })
       .option('invariant', {
         desc: 'invariant to check, instead of the invariant definitions of the main module: a definition name or an expression. Can be used together with --invariants',
@@ -369,7 +368,6 @@ const verifyCmd = {
       .option('invariants', {
         desc: 'space separated list of invariants to check (definition names), instead of the invariant definitions of the main module. All invariants are combined with AND and checked together, with detailed reporting of which ones were violated',
         type: 'array',
-        default: [],
       })
       .options(propertyOptions)
       .option('search-observations', {

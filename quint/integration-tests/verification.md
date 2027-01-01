@@ -46,6 +46,26 @@ error: [QNT404] Name 'invalidInit' not found
 error: Argument error
 ```
 
+### A property flag without a value is refused
+
+A script that passes a property in an unset variable must not get `[ok]`.
+
+<!-- !test in empty property flags -->
+```
+for flag in --inductive-invariant --invariant --temporal; do
+  quint verify "$flag=$UNSET" ./testFixture/apalache/temporalTest.qnt 2>&1 | grep -E '^\[ok\]|^--'
+done
+quint verify ./testFixture/apalache/temporalTest.qnt --invariants $UNSET 2>&1 | grep -E '^\[ok\]|^--'
+```
+
+<!-- !test out empty property flags -->
+```
+--inductive-invariant needs a property to check
+--invariant needs a property to check
+--temporal needs a property to check
+--invariants needs a property to check
+```
+
 
 ## Successful verification
 
