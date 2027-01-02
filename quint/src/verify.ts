@@ -17,7 +17,7 @@ import chalk from 'chalk'
 import { QuintEx, QuintModule } from './ir/quintIr'
 import { ApalacheResult, ServerEndpoint, connect, createConfig, fetchApalache } from './apalache'
 import { TlcResult, loadTlcConfig, verify as runTlc } from './tlc'
-import { ManyanChecker, manyanRefusals, verify as runManyan } from './manyan'
+import { Backend, manyanRefusals, verify as runManyan } from './manyan'
 import { apalacheSpecJson, compileToTlaplus } from './compileToTlaplus'
 import { convertInit } from './ir/initToPredicate'
 import { findTlaplusNameCollisions } from './tlaplusNames'
@@ -64,22 +64,21 @@ export async function verifyWithTlcBackend(
 export async function verifyWithManyanBackend(
   prev: CompiledStage,
   verifying: TracingStage,
-  verbosityLevel: number
+  verbosityLevel: number,
+  backend: Backend
 ): Promise<CLIProcedure<TracingStage>> {
-  const refusals = manyanRefusals(prev.args)
+  const refusals = manyanRefusals({ ...prev.args, backend: backend.name })
   if (refusals.length > 0) {
     return cliErr(refusals.join('\n'), { ...verifying, errors: [] })
   }
 
-  const backend: string | undefined = prev.args.manyanBackend
-  const checker: ManyanChecker | undefined = backend === undefined ? undefined : { backend, length: prev.args.maxSteps }
   return verifyWithTlaBackend(
     prev,
     verifying,
     verbosityLevel,
     'Manyan',
     (config, apalacheVersion, runtimeConfig, verbosity) =>
-      runManyan(config, apalacheVersion, runtimeConfig, verbosity, checker)
+      runManyan(config, apalacheVersion, runtimeConfig, verbosity, backend)
   )
 }
 

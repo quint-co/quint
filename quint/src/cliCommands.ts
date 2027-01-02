@@ -41,6 +41,7 @@ import { verbosity } from './verbosity'
 import { fileSourceResolver } from './parsing/sourceResolver'
 import { verifyWithApalacheBackend, verifyWithManyanBackend, verifyWithTlcBackend } from './verify'
 import { checksProofs, keysCheckedWith, verifyWithVeilBackend } from './verifyVeil'
+import { parseBackend } from './manyan'
 import { inferKeysInvariants } from './veilKeys'
 import { flattenModules } from './flattening/fullFlattener'
 import { AnalysisOutput, analyzeInc, analyzeModules } from './quintAnalyzer'
@@ -847,6 +848,11 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
   const verifying: TracingStage = { ...prev, stage: 'verifying' as stage }
   const verbosityLevel = deriveVerbosity(prev.args)
 
+  const backend = parseBackend(prev.args.backend)
+  if (backend.isLeft()) {
+    return cliErr(backend.value, { ...verifying, errors: [] })
+  }
+
   const veilOnly = prev.args.trustSmt
     ? '--trust-smt'
     : prev.args.synthesizeInvariant !== undefined
@@ -865,12 +871,8 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
     return cliErr(`${veilOnly} applies only to ${scope}`, { ...verifying, errors: [] })
   }
 
-  if (prev.args.manyanBackend !== undefined && prev.args.backend !== 'manyan') {
-    return cliErr('--manyan-backend applies only to --backend manyan', { ...verifying, errors: [] })
-  }
-
   // Warn when using temporal properties with Apalache, which has only experimental support
-  if (prev.args.temporal && !['tlc', 'manyan', 'veil'].includes(prev.args.backend)) {
+  if (prev.args.temporal && backend.value.name === 'apalache') {
     console.warn(
       chalk.yellow(
         '\n  WARNING: Apalache has experimental support for temporal properties and might give incorrect results.\n' +
@@ -891,13 +893,13 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
   if (prev.args.backend === 'tlc') {
     return verifyWithTlcBackend(prev, verifying, verbosityLevel)
   }
-  if (prev.args.backend === 'manyan') {
-    return verifyWithManyanBackend(prev, verifying, verbosityLevel)
-  }
   if (prev.args.backend === 'veil') {
     return verifyWithVeilBackend(prev, verifying, verbosityLevel)
   }
-  return verifyWithApalacheBackend(prev, verifying, verbosityLevel)
+  if (prev.args.backend === 'apalache') {
+    return verifyWithApalacheBackend(prev, verifying, verbosityLevel)
+  }
+  return verifyWithManyanBackend(prev, verifying, verbosityLevel, backend.value)
 }
 
 /** Output a compiled spec in the requested format to --out or stdout.

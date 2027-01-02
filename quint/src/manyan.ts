@@ -24,36 +24,49 @@ export const DEFAULT_MANYAN_VERSION = '0.40.3'
 const DEFAULT_WORKERS: number | 'auto' = 'auto'
 const APALACHE_MODULES = ['Apalache.tla', 'Variants.tla', 'Option.tla']
 
-/** The name of a checker that Manyan runs with `-backend`, and optionally its version: `NAME[@VERSION]`. */
-const CHECKER_SPEC = /^[A-Za-z0-9][A-Za-z0-9._-]*(@[A-Za-z0-9][A-Za-z0-9._+-]*)?$/
+/** The checkers that `--backend` runs through `manyan -backend`, besides Manyan's own check: one name each. */
+export const MANYAN_CHECKERS = ['warpspec', 'everystate', 'tlx']
 
-/** A checker that `manyan -backend` runs in place of Manyan's own check, with the options Quint maps for it. */
-export interface ManyanChecker {
-  /** `NAME[@VERSION]`, as `manyan -backend` takes it */
-  backend: string
-  /** The bound on the length of a trace, for a checker that has a counterpart of it */
-  length?: number
+/** The backends that Quint runs itself. They take no version: TLC is the one in Apalache's JAR. */
+const QUINT_BACKENDS = ['apalache', 'tlc', 'veil']
+
+/** `NAME[@VERSION]`, the form of `--backend` */
+const BACKEND_SPEC = /^([A-Za-z0-9][A-Za-z0-9._-]*)(?:@([A-Za-z0-9][A-Za-z0-9._+-]*))?$/
+
+/** What `--backend NAME[@VERSION]` names. */
+export interface Backend {
+  name: string
+  version?: string
 }
 
 /** The Quint options of `quint verify` that `manyan` has no counterpart of, for the checker it runs. */
 export interface ManyanOptions {
-  manyanBackend?: string
-  maxSteps: number
+  backend: string
   /** Whether `--max-steps` was given, as it has a default */
   maxStepsGiven?: boolean
   outItf?: string
   apalacheConfig?: string
-  observation?: string[]
-  searchObservations?: boolean
   inductiveInvariant?: string
   randomTransitions?: boolean
 }
 
-const checkerName = (backend: string): string => backend.split('@')[0]
+export function parseBackend(spec: string): Either<string, Backend> {
+  const match = BACKEND_SPEC.exec(spec)
+  const names = [...QUINT_BACKENDS, 'manyan', ...MANYAN_CHECKERS]
+  if (match === null || !names.includes(match[1])) {
+    return left(`Unknown backend '${spec}'. The backends are: ${names.join(', ')}`)
+  }
+  const [, name, version] = match
+  if (version !== undefined && QUINT_BACKENDS.includes(name)) {
+    return left(`--backend ${spec}: ${name} takes no version. Set the version of Apalache with --apalache-version`)
+  }
+  return right({ name, version })
+}
 
 /**
  * The reasons `manyan` cannot check what Quint was asked to: one for each option that it has no counterpart
- * of. An option that is dropped would make a check pass that the user did not ask for.
+ * of. An option that is dropped would make a check pass that the user did not ask for. It is the same for
+ * every checker that Manyan runs.
  *
  * TODO: map `--max-steps` to `-length` for the checkers that take TLC's command line, and `--out-itf` to the ITF of
  * `-backend`, when the Manyan changes that add them are released (tracked in soasme/manyan#2155).
@@ -64,25 +77,10 @@ export function manyanRefusals(options: ManyanOptions): string[] {
     ['--random-transitions', options.randomTransitions === true],
     ['--out-itf', options.outItf !== undefined],
     ['--apalache-config', options.apalacheConfig !== undefined],
-    [
-      '--max-steps',
-      options.maxStepsGiven === true &&
-        (options.manyanBackend === undefined || checkerName(options.manyanBackend) !== 'apalache'),
-    ],
+    ['--max-steps', options.maxStepsGiven === true],
   ]
-  const backend = options.manyanBackend
-  const isApalache = backend !== undefined && checkerName(backend) === 'apalache'
-  // Quint finds an observation from the line `Invariant X is violated`, which Apalache does not print
-  refused.push(
-    ['--observation', isApalache && (options.observation?.length ?? 0) > 0],
-    ['--search-observations', isApalache && options.searchObservations === true]
-  )
-  const checker = backend === undefined ? 'Manyan' : `Manyan's checker ${backend}`
-  const reasons = refused.filter(([, given]) => given).map(([flag]) => `${flag} has no counterpart in ${checker}`)
-  if (backend !== undefined && !CHECKER_SPEC.test(backend)) {
-    reasons.push(`--manyan-backend takes NAME or NAME@VERSION, found: ${backend}`)
-  }
-  return reasons
+  const checker = options.backend === 'manyan' ? 'Manyan' : `Manyan's checker ${options.backend}`
+  return refused.filter(([, given]) => given).map(([flag]) => `${flag} has no counterpart in ${checker}`)
 }
 
 export function manyanReleaseTarget(
@@ -158,29 +156,22 @@ export async function copyApalacheModules(jarPath: string, targetDir: string): P
 }
 
 /**
- * The command line of `manyan` that checks `tlaFile`: its own check, or the checker that `manyan -backend` runs,
- * which takes the options that Manyan documents for it. Manyan refuses the option a checker cannot take.
+ * The command line of `manyan` that checks `tlaFile`: its own check, or the checker that `manyan -backend` runs.
+ * The checkers of `MANYAN_CHECKERS` take no TLC option: Manyan refuses `-deadlock` and `-workers` for them, and they
+ * read the `.cfg` beside the module, where `CHECK_DEADLOCK FALSE` stands for `-deadlock`.
  */
 export function manyanArgs(
   tlaFile: string,
-  outDir: string,
   workers: number | 'auto' | undefined,
-  checker?: ManyanChecker
+  checker?: string
 ): Either<string, string[]> {
   if (checker === undefined) {
     return right(['-deadlock', '-workers', String(workers ?? DEFAULT_WORKERS), tlaFile])
   }
-  if (checkerName(checker.backend) !== 'apalache') {
-    return right(['-backend', checker.backend, '-deadlock', '-workers', String(workers ?? DEFAULT_WORKERS), tlaFile])
-  }
   if (workers !== undefined) {
-    return left(`"workers" of --tlc-config has no counterpart in Manyan's checker ${checker.backend}`)
+    return left(`"workers" of --tlc-config has no counterpart in Manyan's checker ${checker}`)
   }
-  // Apalache writes its output, its counterexample among it, to the directory that Quint runs in, unless it is told
-  // where: `--` gives it the option. It is kept beside `tmpDir`, which Quint deletes, for the files the output names.
-  const length = checker.length === undefined ? [] : ['-length', String(checker.length)]
-  // Apalache checks for a deadlock, as Quint's own Apalache backend does, so `-deadlock` is not given
-  return right(['-backend', checker.backend, ...length, '--', `--out-dir=${outDir}`, tlaFile])
+  return right(['-backend', checker, tlaFile])
 }
 
 export async function verify(
@@ -188,9 +179,9 @@ export async function verify(
   apalacheVersion: string,
   runtimeConfig: TlcRuntimeConfig = {},
   verbosityLevel: number = 2,
-  checker?: ManyanChecker
+  backend: Backend = { name: 'manyan' }
 ): Promise<TlcResult<void>> {
-  const manyanBin = await fetchManyan()
+  const manyanBin = await fetchManyan(backend.name === 'manyan' ? backend.version : undefined)
   if (manyanBin.isLeft()) {
     return left(tlcErr(manyanBin.value, false))
   }
@@ -202,10 +193,15 @@ export async function verify(
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'quint-manyan-'))
   const tlaFile = path.join(tmpDir, `${config.moduleName}.tla`)
   fs.writeFileSync(tlaFile, config.tlaCode)
-  fs.writeFileSync(path.join(tmpDir, `${config.moduleName}.cfg`), generateCfg(config))
   await copyApalacheModules(jarResult.value, tmpDir)
 
-  const args = manyanArgs(tlaFile, `${tmpDir}-apalache-out`, runtimeConfig.workers, checker)
+  const checker =
+    backend.name === 'manyan' ? undefined : `${backend.name}${backend.version ? `@${backend.version}` : ''}`
+  fs.writeFileSync(
+    path.join(tmpDir, `${config.moduleName}.cfg`),
+    generateCfg(config) + (checker === undefined ? '' : 'CHECK_DEADLOCK FALSE\n')
+  )
+  const args = manyanArgs(tlaFile, runtimeConfig.workers, checker)
   if (args.isLeft()) {
     fs.rmSync(tmpDir, { recursive: true, force: true })
     return left(tlcErr(args.value, false))

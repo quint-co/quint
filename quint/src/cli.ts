@@ -437,17 +437,12 @@ const verifyCmd = {
         default: 'localhost:8822',
       })
       .option('backend', {
-        desc: "the backend to use for verification. 'manyan' runs the Manyan explicit-state model checker (downloaded on first use). 'veil' runs Veil's compiled model checker, which it downloads and builds on first use and which checks invariants on every core, and proves an --inductive-invariant with Veil's SMT backend",
+        desc: "the backend to use for verification: apalache, tlc or veil. 'veil' runs Veil's compiled model checker, which it downloads and builds on first use and which checks invariants on every core, and proves an --inductive-invariant with Veil's SMT backend. 'manyan' runs the Manyan explicit-state model checker, and warpspec, everystate and tlx run through it; each is downloaded on first use, and NAME@VERSION picks a version",
         type: 'string',
-        choices: ['apalache', 'tlc', 'manyan', 'veil'],
         default: 'apalache',
       })
       .option('tlc-config', {
         desc: 'path to a TLC configuration file (in JSON)',
-        type: 'string',
-      })
-      .option('manyan-backend', {
-        desc: "with --backend manyan, the checker that Manyan runs instead of its own, as NAME or NAME@VERSION, e.g., tlc-rs or apalache@0.62.4 (Manyan's -backend option)",
         type: 'string',
       })
       .option('state-constraints', {
@@ -472,12 +467,10 @@ const verifyCmd = {
   //      })
   handler: (args: any) => {
     if (args.verbosity === undefined) {
-      args.verbosity = args.backend === 'tlc' || args.backend === 'manyan' ? 3 : verbosity.defaultLevel
+      args.verbosity = ['apalache', 'veil'].includes(args.backend) ? verbosity.defaultLevel : 3
     }
-    if (args.backend === 'manyan') {
-      // --max-steps has a default, and Manyan refuses it only where the user gave it
-      args.maxStepsGiven = process.argv.slice(2).some(arg => /^--(max-steps|maxSteps)(=|$)/.test(arg))
-    }
+    // --max-steps has a default, and Manyan refuses it only where the user gave it
+    args.maxStepsGiven = process.argv.slice(2).some(arg => /^--(max-steps|maxSteps)(=|$)/.test(arg))
     load(args)
       .then(chainCmd(parse))
       .then(chainCmd(typecheck))

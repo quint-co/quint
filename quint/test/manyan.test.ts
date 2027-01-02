@@ -8,11 +8,13 @@ import path from 'path'
 import { spawnSync } from 'child_process'
 import {
   DEFAULT_MANYAN_VERSION,
+  MANYAN_CHECKERS,
   copyApalacheModules,
   fetchManyan,
   manyanArgs,
   manyanRefusals,
   manyanReleaseTarget,
+  parseBackend,
 } from '../src/manyan'
 import { runTlaChecker, verify as runTlc } from '../src/tlc'
 
@@ -127,43 +129,66 @@ describe('runTlaChecker', () => {
   })
 })
 
+describe('--backend NAME[@VERSION]', () => {
+  it('takes each backend that Quint runs itself, without a version', () => {
+    for (const name of ['apalache', 'tlc', 'veil']) {
+      assert.deepEqual(parseBackend(name).unwrap(), { name, version: undefined })
+    }
+  })
+
+  it('refuses a version of a backend that Quint runs itself, and names --apalache-version', () => {
+    for (const name of ['apalache', 'tlc', 'veil']) {
+      const res = parseBackend(`${name}@1.8`)
+      assert.isTrue(res.isLeft(), name)
+      assert.include(res.value as string, '--apalache-version')
+    }
+  })
+
+  it('takes manyan with and without a version', () => {
+    assert.deepEqual(parseBackend('manyan').unwrap(), { name: 'manyan', version: undefined })
+    assert.deepEqual(parseBackend('manyan@0.40.2').unwrap(), { name: 'manyan', version: '0.40.2' })
+  })
+
+  it('takes each checker of the allowlist, with and without a version', () => {
+    assert.deepEqual(MANYAN_CHECKERS, ['warpspec', 'everystate', 'tlx'])
+    for (const name of MANYAN_CHECKERS) {
+      assert.deepEqual(parseBackend(name).unwrap(), { name, version: undefined })
+      assert.deepEqual(parseBackend(`${name}@0.4.0`).unwrap(), { name, version: '0.4.0' })
+    }
+  })
+
+  it('refuses a name that is not in the list, and lists the accepted names', () => {
+    for (const spec of ['tlc-rs', 'tlc-rs@0.10.1', 'Manyan', '', '@1', 'tlx@', 'tlx@a b', 'tlx;rm']) {
+      const res = parseBackend(spec)
+      assert.isTrue(res.isLeft(), spec)
+      for (const name of ['apalache', 'tlc', 'veil', 'manyan', ...MANYAN_CHECKERS]) {
+        assert.include(res.value as string, name, spec)
+      }
+    }
+  })
+})
+
 describe('the command line of Manyan', () => {
-  it('is as it was without --manyan-backend', () => {
-    assert.deepEqual(manyanArgs('M.tla', '/out', undefined).unwrap(), ['-deadlock', '-workers', 'auto', 'M.tla'])
-    assert.deepEqual(manyanArgs('M.tla', '/out', 4).unwrap(), ['-deadlock', '-workers', '4', 'M.tla'])
+  it('runs its own check without a checker', () => {
+    assert.deepEqual(manyanArgs('M.tla', undefined).unwrap(), ['-deadlock', '-workers', 'auto', 'M.tla'])
+    assert.deepEqual(manyanArgs('M.tla', 4).unwrap(), ['-deadlock', '-workers', '4', 'M.tla'])
   })
 
-  it('runs the checker with the options of TLC, as Manyan names them', () => {
-    assert.deepEqual(manyanArgs('M.tla', '/out', undefined, { backend: 'tlc-rs@0.10.1' }).unwrap(), [
-      '-backend',
-      'tlc-rs@0.10.1',
-      '-deadlock',
-      '-workers',
-      'auto',
-      'M.tla',
-    ])
+  it('runs a checker with no TLC option, as it takes none', () => {
+    assert.deepEqual(manyanArgs('M.tla', undefined, 'warpspec@0.4.0').unwrap(), ['-backend', 'warpspec@0.4.0', 'M.tla'])
   })
 
-  it('runs Apalache with its length and output directory, and with no workers', () => {
-    assert.deepEqual(manyanArgs('M.tla', '/out', undefined, { backend: 'apalache', length: 7 }).unwrap(), [
-      '-backend',
-      'apalache',
-      '-length',
-      '7',
-      '--',
-      '--out-dir=/out',
-      'M.tla',
-    ])
-    assert.match(manyanArgs('M.tla', '/out', 2, { backend: 'apalache' }).value as string, /workers.*apalache/)
+  it('refuses the workers of --tlc-config for a checker', () => {
+    assert.match(manyanArgs('M.tla', 2, 'tlx').value as string, /workers.*tlx/)
   })
 })
 
 describe('the options of quint verify that Manyan has no counterpart of', () => {
-  const options = { maxSteps: 10 }
+  const options = { backend: 'manyan' }
 
   it('refuses none when none is given, with the default --max-steps', () => {
     assert.deepEqual(manyanRefusals(options), [])
-    assert.deepEqual(manyanRefusals({ ...options, manyanBackend: 'tlc-rs' }), [])
+    assert.deepEqual(manyanRefusals({ backend: 'tlx' }), [])
   })
 
   it('names each option that is given', () => {
@@ -181,28 +206,12 @@ describe('the options of quint verify that Manyan has no counterpart of', () => 
     )
   })
 
-  it('names the checker that Manyan was asked to run', () => {
-    assert.deepEqual(manyanRefusals({ ...options, manyanBackend: 'tlc-rs@0.10.1', outItf: 'o.json' }), [
-      "--out-itf has no counterpart in Manyan's checker tlc-rs@0.10.1",
-    ])
-  })
-
-  it('accepts --max-steps for Apalache, which has -length', () => {
-    assert.deepEqual(manyanRefusals({ ...options, manyanBackend: 'apalache@0.62.4', maxStepsGiven: true }), [])
-  })
-
-  it('refuses --observation for Apalache, which does not name the invariant it violates', () => {
-    const given = { ...options, observation: ['two'], searchObservations: true }
-    assert.deepEqual(manyanRefusals({ ...given, manyanBackend: 'tlc-rs' }), [])
-    assert.deepEqual(manyanRefusals({ ...given, manyanBackend: 'apalache@0.62.4' }), [
-      "--observation has no counterpart in Manyan's checker apalache@0.62.4",
-      "--search-observations has no counterpart in Manyan's checker apalache@0.62.4",
-    ])
-  })
-
-  it('refuses a checker that is not NAME or NAME@VERSION', () => {
-    for (const backend of ['', '-tlc', 'tlc;rm', 'tlc@', 'a b']) {
-      assert.lengthOf(manyanRefusals({ ...options, manyanBackend: backend }), 1, backend)
+  it('refuses the same options for every checker, and names it', () => {
+    for (const name of MANYAN_CHECKERS) {
+      assert.deepEqual(manyanRefusals({ backend: name, outItf: 'o.json', maxStepsGiven: true }), [
+        `--out-itf has no counterpart in Manyan's checker ${name}`,
+        `--max-steps has no counterpart in Manyan's checker ${name}`,
+      ])
     }
   })
 })
@@ -211,7 +220,7 @@ describe('the TLC backend', function () {
   // Runs a fake `java`, so it needs a shell
   const itUnix = process.platform === 'win32' ? it.skip : it
 
-  itUnix('runs java with the arguments it ran with before --manyan-backend', async () => {
+  itUnix('runs java with the arguments that it ran with before --backend took checkers', async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'quint-tlc-test-'))
     const prevHome = process.env.QUINT_HOME
     const prevPath = process.env.PATH
@@ -277,58 +286,57 @@ describe('quint verify --backend manyan', function () {
     return { status: res.status, output: res.stdout + res.stderr }
   }
 
-  const passes = path.join(fixtures, 'tlcCounter.qnt')
+  const passes = path.join(fixtures, 'tlcIdle.qnt')
   const violates = path.join(fixtures, 'violateOnFive.qnt')
 
-  // undefined is Manyan's own check
-  for (const checker of [undefined, 'tlc-rs', 'apalache']) {
-    const manyan = checker === undefined ? [] : ['--manyan-backend', checker]
-    const name = checker ?? 'Manyan'
-
-    it(`exits 0 for a spec that holds, checked by ${name}`, () => {
-      // Apalache checks for deadlock, which the counter reaches, so it checks the first 3 steps of the other spec
-      const res =
-        checker === 'apalache'
-          ? quint(violates, '--backend', 'manyan', ...manyan, '--invariant', 'inv', '--max-steps', '3')
-          : quint(passes, '--backend', 'manyan', ...manyan, '--invariant', 'inv')
+  for (const backend of ['manyan', ...MANYAN_CHECKERS]) {
+    it(`exits 0 for a spec that holds, checked by ${backend}`, () => {
+      const res = quint(passes, '--backend', backend, '--invariant', 'inv')
       assert.equal(res.status, 0, res.output)
       assert.include(res.output, 'No violation found')
     })
 
-    it(`exits 1 with a trace for a spec that violates its invariant, checked by ${name}`, () => {
-      const res = quint(violates, '--backend', 'manyan', ...manyan, '--invariant', 'inv')
+    it(`exits 1 with a trace for a spec that violates its invariant, checked by ${backend}`, () => {
+      const res = quint(violates, '--backend', backend, '--invariant', 'inv')
       assert.equal(res.status, 1, res.output)
       assert.include(res.output, 'found a counterexample')
-      if (checker === 'apalache') {
-        // Apalache writes its trace to files, which the output names
-        const trace = res.output.match(/(\S+violation1\.itf\.json)/)
-        assert.isNotNull(trace, res.output)
-        assert.isTrue(fs.existsSync(trace![1]), trace![1])
-      } else {
-        assert.include(res.output, 'n = 5')
-      }
     })
   }
 
-  it('reports a deadlock when Apalache checks, as it does under --backend apalache', () => {
-    const res = quint(path.join(fixtures, 'deadlock.qnt'), '--backend', 'manyan', '--manyan-backend', 'apalache')
-    assert.equal(res.status, 1, res.output)
-    assert.include(res.output, 'found a counterexample')
+  for (const backend of ['manyan', ...MANYAN_CHECKERS]) {
+    it(`does not check for a deadlock, as --backend tlc, checked by ${backend}`, () => {
+      const res = quint(path.join(fixtures, 'deadlock.qnt'), '--backend', backend)
+      assert.equal(res.status, 0, res.output)
+      assert.include(res.output, 'No violation found')
+    })
+  }
+
+  it('runs the release of Manyan that manyan@VERSION names', () => {
+    const res = quint(passes, '--backend', 'manyan@0.40.2', '--invariant', 'inv')
+    assert.equal(res.status, 0, res.output)
+    assert.include(res.output, 'No violation found')
   })
 
   it('refuses an option that Manyan has no counterpart of, and runs nothing', () => {
-    const res = quint(violates, '--backend', 'manyan', '--manyan-backend', 'tlc-rs', '--out-itf', 'o.json')
+    const res = quint(violates, '--backend', 'tlx', '--out-itf', 'o.json')
     assert.equal(res.status, 1, res.output)
-    assert.include(res.output, "--out-itf has no counterpart in Manyan's checker tlc-rs")
+    assert.include(res.output, "--out-itf has no counterpart in Manyan's checker tlx")
     assert.notInclude(res.output, 'Compiling to TLA+')
   })
 
-  it('refuses --manyan-backend for the other backends', () => {
-    for (const backend of ['tlc', 'apalache']) {
-      const res = quint(violates, '--backend', backend, '--manyan-backend', 'tlc-rs')
-      assert.equal(res.status, 1, res.output)
-      assert.include(res.output, '--manyan-backend applies only to --backend manyan')
-    }
+  it('refuses a version of a backend that Quint runs itself, and a name that is not in the list', () => {
+    const version = quint(violates, '--backend', 'tlc@1.8')
+    assert.equal(version.status, 1, version.output)
+    assert.include(version.output, '--apalache-version')
+    const unknown = quint(violates, '--backend', 'tlc-rs')
+    assert.equal(unknown.status, 1, unknown.output)
+    assert.include(unknown.output, 'warpspec, everystate, tlx')
+  })
+
+  it('does not know --manyan-backend', () => {
+    const res = quint(violates, '--backend', 'manyan', '--manyan-backend', 'tlx')
+    assert.equal(res.status, 1, res.output)
+    assert.include(res.output, 'Unknown arguments: manyan-backend')
   })
 
   it('leaves --max-steps to Apalache and TLC, as before', () => {
