@@ -495,31 +495,26 @@ VARIABLE
 
 ```
 
-### Test error case when something is re-used between init and step, on TLA+ compilation
+### Actions that both init and step use are copied for init, on TLA+ compilation
 
-<!-- !test in ApalacheCompliationError.qnt to TLA+ -->
+<!-- !test in initStepSharedAction.qnt to TLA+ -->
 ```
-quint compile --target tlaplus ./testFixture/ApalacheCompilationError.qnt 2> >(sed -E 's#(/[^ ]*/)testFixture/ApalacheCompilationError.qnt#HOME/ApalacheCompilationError.qnt#g' >&2)
-```
-
-<!-- !test exit 1 -->
-<!-- !test err ApalacheCompliationError.qnt to TLA+ -->
+quint compile --target tlaplus ./testFixture/apalache/initStepSharedAction.qnt | grep -E "^[a-zA-Z_]*(A|Action\(.*\)) =="
 ```
 
- Error [QNT409]: Action A is used both for init and for step, and therefore can't be converted into TLA+. You can duplicate this with a different name to use on init. Sorry Quint can't do it for you yet.
+<!-- !test out initStepSharedAction.qnt to TLA+ -->
+```
+parameterizedAction(v_21) == \E v2 \in 2 .. 5: y' := v_21 + v2
+q_init_parameterizedAction(v_21) == \E v2 \in 2 .. 5: y = v_21 + v2
+A == x' := 42
+q_init_A == x = 42
+```
 
-  at HOME/ApalacheCompilationError.qnt:19:5
-  19:     A,
-          ^
+### TLC can check a spec whose init and step share actions
 
-
- Error [QNT409]: Action parameterizedAction is used both for init and for step, and therefore can't be converted into TLA+. You can duplicate this with a different name to use on init. Sorry Quint can't do it for you yet.
-
-  at HOME/ApalacheCompilationError.qnt:20:5
-  20:     parameterizedAction(x),
-          ^^^^^^^^^^^^^^^^^^^^^^
-
-error: Failed to convert init to predicate
+<!-- !test check TLC checks initStepSharedAction.qnt -->
+```
+quint verify --backend tlc --invariant inv ./testFixture/apalache/initStepSharedAction.qnt
 ```
 
 ### Test error case when the inductive invariant "uses" variables before they are "assigned" 

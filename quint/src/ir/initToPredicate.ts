@@ -6,8 +6,7 @@
 
 /**
  * Convert init definitions to predicates to be compatible with TLA+.
- * Returns errors if some action is re-used between init and step, as that would require generating new actions.
- * We ask for user intervention in such edge cases.
+ * An action that is also used outside of init keeps its assignments, and init uses a converted copy of it.
  *
  * @author Gabriela Moreira
  *
@@ -15,158 +14,141 @@
  */
 
 import { Either, left, right } from '@sweet-monads/either'
-import { LookupTable } from '../names/base'
+import { IdGenerator } from '../idGenerator'
+import { LookupDefinition, LookupTable } from '../names/base'
+import { resolveNames } from '../names/resolver'
+import { SourceMap } from '../parsing/quintParserFrontend'
+import { AnalysisOutput } from '../quintAnalyzer'
 import { QuintError } from '../quintError'
-import { IRTransformer, transformModule } from './IRTransformer'
-import { IRVisitor, walkDefinition, walkModule } from './IRVisitor'
-import { OpQualifier, QuintApp, QuintDef, QuintModule, QuintName } from './quintIr'
+import { generateFreshIds } from './idRefresher'
+import { IRTransformer, transformDefinition } from './IRTransformer'
+import { IRVisitor, walkDeclaration } from './IRVisitor'
+import { OpQualifier, QuintApp, QuintDeclaration, QuintModule, QuintName, QuintOpDef } from './quintIr'
+
+/** The parts of a compiled spec that the conversion reads. It adds entries to the source map and to the analysis. */
+export interface ConvertInitContext extends AnalysisOutput {
+  table: LookupTable
+  sourceMap: SourceMap
+  idGen: IdGenerator
+}
 
 /**
  * Converts the action named as "q::init" and all its dependencies to
- * predicates (transforming assignments into equalities). If one of the
- * converted dependencies is also used outside of init, this produces an error
- * as that case would be more complicated to handle.
+ * predicates (transforming assignments into equalities). A dependency `a`
+ * that is also used outside of init is left as it is, and init uses a
+ * converted copy of it, named `q::init::a`.
  *
- * @param module: the module with the init definition and its dependencies
- * @param lookupTable: the lookup table for the module
- * @param modes: the result of mode checking the module
+ * @param module: the flattened module with the init definition and its dependencies
+ * @param context: the lookup table, source map and analysis output for the module
  *
- * @returns The converted module, or errors instructing manual fix.
+ * @returns The converted module and its lookup table, or errors if the spec defines the name of a copy
  */
 export function convertInit(
   module: QuintModule,
-  lookupTable: LookupTable,
-  modes: Map<bigint, OpQualifier>
-): Either<QuintError[], QuintModule> {
-  const defsFinder = new InitDefsFinder(lookupTable)
-  walkModule(defsFinder, module)
-  const converter = new InitConverter(defsFinder.insideInitDefs, lookupTable, modes)
-  const convertedModule = transformModule(converter, module)
-  if (converter.errors.length > 0) {
-    return left(converter.errors)
-  } else {
-    return right(convertedModule)
+  context: ConvertInitContext
+): Either<QuintError[], { module: QuintModule; table: LookupTable }> {
+  const usedByInit = definitionsUsedBy(
+    module.declarations.filter(d => d.kind === 'def' && d.name === 'q::init'),
+    context.table
+  )
+  const isInitAction = (d: QuintDeclaration): d is QuintOpDef =>
+    d.kind === 'def' && usedByInit.has(d.id) && hasAssignment(d, context.modes)
+  const usedElsewhere = definitionsUsedBy(
+    module.declarations.filter(d => !isInitAction(d)),
+    context.table
+  )
+
+  const copied = new Set(module.declarations.filter(d => isInitAction(d) && usedElsewhere.has(d.id)).map(d => d.id))
+  const converter = new InitConverter(copied, context.table)
+
+  const declarations = module.declarations.flatMap((d): QuintDeclaration[] => {
+    if (!isInitAction(d)) {
+      return [d]
+    }
+    const converted = transformDefinition(converter, d) as QuintOpDef
+    if (!copied.has(d.id)) {
+      return [converted]
+    }
+    const copy = generateFreshIds(converted, context.idGen, context.sourceMap, context)
+    return [d, { ...(copy as QuintOpDef), name: copyName(d.name) }]
+  })
+
+  const convertedModule = { ...module, declarations }
+  if (copied.size === 0) {
+    return right({ module: convertedModule, table: context.table })
   }
+
+  // The spec can define the name of a copy itself, such as `q::init::a`
+  const { table, errors } = resolveNames([convertedModule])
+  return errors.length > 0 ? left(errors) : right({ module: convertedModule, table })
 }
 
-class InitDefsFinder implements IRVisitor {
-  insideInitDefs = ['q::init']
-  private insideInit = 0
-  private lookupTable: LookupTable
+function copyName(name: string): string {
+  return `q::init::${name}`
+}
 
-  constructor(lookupTable: LookupTable) {
-    this.lookupTable = lookupTable
+function hasAssignment(def: QuintOpDef, modes: Map<bigint, OpQualifier>): boolean {
+  // When the mode checker has no suggestion, the annotation is correct
+  return (modes.get(def.id) ?? def.qualifier) === 'action'
+}
+
+/** The ids of the given declarations and of all the definitions that they use, directly or not. */
+function definitionsUsedBy(declarations: QuintDeclaration[], table: LookupTable): Set<bigint> {
+  const collector = new UsedDefinitionsCollector(table)
+  declarations.forEach(d => {
+    collector.ids.add(d.id)
+    walkDeclaration(collector, d)
+  })
+  return collector.ids
+}
+
+class UsedDefinitionsCollector implements IRVisitor {
+  ids: Set<bigint> = new Set()
+  private table: LookupTable
+
+  constructor(table: LookupTable) {
+    this.table = table
   }
 
-  enterDef(def: QuintDef) {
-    if (this.insideInitDefs.includes(def.name)) {
-      this.insideInit++
-    }
-  }
-
-  exitDef(def: QuintDef) {
-    if (this.insideInitDefs.includes(def.name)) {
-      this.insideInit--
-    }
-  }
-
-  enterName(expr: QuintName) {
-    if (this.insideInit > 0) {
-      const def = this.lookupTable.get(expr.id)
-      if (!def || def.kind != 'def') {
-        return
-      }
-
-      this.insideInitDefs.push(expr.name)
-      walkDefinition(this, def as QuintDef)
-    }
+  enterName(name: QuintName) {
+    this.collect(this.table.get(name.id))
   }
 
   enterApp(app: QuintApp) {
-    if (this.insideInit > 0) {
-      const def = this.lookupTable.get(app.id)
-      if (!def || def.kind != 'def') {
-        return
-      }
+    this.collect(this.table.get(app.id))
+  }
 
-      this.insideInitDefs.push(app.opcode)
-      walkDefinition(this, def as QuintDef)
+  private collect(def: LookupDefinition | undefined) {
+    if (def?.kind === 'def' && !this.ids.has(def.id)) {
+      this.ids.add(def.id)
+      walkDeclaration(this, def)
     }
   }
 }
 
+/** Transforms assignments into equalities, and uses of copied actions into uses of their copies */
 class InitConverter implements IRTransformer {
-  errors: QuintError[] = []
-  private insideInit = 0
-  private insideInitDefs: String[]
-  private lookupTable: LookupTable
-  private modes: Map<bigint, OpQualifier>
+  private copied: Set<bigint>
+  private table: LookupTable
 
-  constructor(insideInitDefs: String[], lookupTable: LookupTable, modes: Map<bigint, OpQualifier>) {
-    this.insideInitDefs = insideInitDefs
-    this.lookupTable = lookupTable
-    this.modes = modes
-  }
-
-  enterDef(def: QuintDef): QuintDef {
-    if (this.insideInitDefs.includes(def.name)) {
-      this.insideInit++
-    }
-
-    return def
-  }
-
-  exitDef(def: QuintDef): QuintDef {
-    if (this.insideInitDefs.includes(def.name)) {
-      this.insideInit--
-    }
-
-    return def
+  constructor(copied: Set<bigint>, table: LookupTable) {
+    this.copied = copied
+    this.table = table
   }
 
   enterApp(app: QuintApp): QuintApp {
-    this.checkMixedUsage(app.id, app.opcode)
-    if (this.insideInit && app.opcode == 'assign') {
+    if (app.opcode === 'assign') {
       return { ...app, opcode: 'eq' }
     }
-
-    return app
+    return this.isCopied(app.id) ? { ...app, opcode: copyName(app.opcode) } : app
   }
 
   enterName(expr: QuintName): QuintName {
-    this.checkMixedUsage(expr.id, expr.name)
-
-    return expr
+    return this.isCopied(expr.id) ? { ...expr, name: copyName(expr.name) } : expr
   }
 
-  private checkMixedUsage(id: bigint, name: string) {
-    if (this.insideInit == 0 && this.insideInitDefs.includes(name) && this.hasAssignment(id)) {
-      this.errors.push({
-        code: 'QNT409',
-        message: `Action ${name} is used both for init and for step, and therefore can't be converted into TLA+. You can duplicate this with a different name to use on init. Sorry Quint can't do it for you yet.`,
-        reference: id,
-      })
-    }
-  }
-
-  private hasAssignment(id: bigint): boolean {
-    const def = this.lookupTable.get(id)
-    if (!def) {
-      return false
-    }
-
-    const mode = this.modes.get(def.id)!
-    if (mode == 'action') {
-      // The mode checker says the mode should be action
-      return true
-    }
-
-    if (mode == undefined) {
-      // The mode checker doesn't have suggestions, so the annotation is correct
-      return def.kind == 'def' && def.qualifier == 'action'
-    }
-
-    // Mode is not action
-    return false
+  private isCopied(id: bigint): boolean {
+    const def = this.table.get(id)
+    return def !== undefined && this.copied.has(def.id)
   }
 }

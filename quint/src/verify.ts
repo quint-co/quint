@@ -62,15 +62,16 @@ export async function verifyWithTlcBackend(
   const removeRuns = (module: QuintModule): QuintModule => {
     return { ...module, declarations: module.declarations.filter(d => d.kind !== 'def' || d.qualifier !== 'run') }
   }
-  const mainModule = convertInit(removeRuns(prev.mainModule), prev.table, prev.modes)
-  if (mainModule.isLeft()) {
+  const converted = convertInit(removeRuns(prev.mainModule), prev)
+  if (converted.isLeft()) {
     return cliErr('Failed to convert init to predicate', {
       ...verifying,
-      errors: mainModule.value.map(mkErrorMessage(prev.sourceMap)),
+      errors: converted.value.map(mkErrorMessage(prev.sourceMap)),
     })
   }
+  const { module, table } = converted.value
 
-  const verifyingFlat = apalacheInputStage(prev, mainModule.value)
+  const verifyingFlat = apalacheInputStage({ ...prev, table }, module)
   if (verifyingFlat.isLeft()) {
     return left(verifyingFlat.value)
   }

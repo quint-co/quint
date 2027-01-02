@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- `quint verify --backend tlc` and `quint compile --target tlaplus` accept specs where `init` and `step` use the same action, instead of failing with `QNT409`. The TLA+ has a copy of the action for `init`, whose name starts with `q_init_`
+
 ### Security
 
 ## v0.35.1 -- 2026-12-23

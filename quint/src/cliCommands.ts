@@ -912,27 +912,24 @@ export async function outputCompilationTarget(compiled: CompiledStage): Promise<
     return { ...module, declarations: module.declarations.filter(d => d.kind !== 'def' || d.qualifier !== 'run') }
   }
 
-  const main =
-    target == 'tlaplus'
-      ? convertInit(removeRuns(compiled.mainModule), compiled.table, compiled.modes)
-      : right(compiled.mainModule)
-
-  if (main.isLeft()) {
-    return cliErr('Failed to convert init to predicate', {
-      ...compiled,
-      errors: main.value.map(mkErrorMessage(compiled.sourceMap)),
-    })
-  }
-
-  const outputStage = { ...compiled, modules: [main.value], table: compiled.table }
   switch (target) {
-    case 'json':
+    case 'json': {
+      const outputStage = { ...compiled, modules: [compiled.mainModule] }
       if (args.out) writeOutputToJson(args.out, outputStage)
       else await outputJson(outputStage, process.stdout)
       // The target has already been written; outputResult must not overwrite it.
       return right({ ...compiled, args: { ...args, out: undefined } })
+    }
     case 'tlaplus': {
-      const apalacheStage = apalacheInputStage(compiled, main.value)
+      const converted = convertInit(removeRuns(compiled.mainModule), compiled)
+      if (converted.isLeft()) {
+        return cliErr('Failed to convert init to predicate', {
+          ...compiled,
+          errors: converted.value.map(mkErrorMessage(compiled.sourceMap)),
+        })
+      }
+      const { module, table } = converted.value
+      const apalacheStage = apalacheInputStage({ ...compiled, table }, module)
       if (apalacheStage.isLeft()) {
         return left(apalacheStage.value)
       }
