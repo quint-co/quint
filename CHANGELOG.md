@@ -9,10 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `quint verify --backend manyan` checks a spec with the Manyan explicit-state model checker, which `quint` downloads automatically on first use
+- `quint verify --backend warpspec`, `--backend everystate` and `--backend tlx` check a spec with that checker, which Manyan downloads on first use. `--backend NAME@VERSION` picks the version. `--backend manyan`, and these three, refuse `--inductive-invariant`, `--random-transitions`, `--apalache-config`, `--out-itf` and `--max-steps`, as Manyan has no counterpart of them yet
 - Added agent skills for bug finding and model-based testing
 
 ### Changed
 
+- `quint verify --backend manyan` uses Manyan v0.40.3, and `--backend manyan@VERSION` uses Manyan VERSION
 - Consolidated the Quint agent skills into one comprehensive skill with multiple guidelines
 
 ### Deprecated

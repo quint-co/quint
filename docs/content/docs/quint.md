@@ -426,8 +426,10 @@ Options:
                          filename)                                       [string]
   --init                 name of the initializer action[string] [default: "init"]
   --step                 name of the step action       [string] [default: "step"]
-  --backend              the backend to use for verification
-                                        [string] [choices: "apalache", "tlc"] [default: "apalache"]
+  --backend              the backend to use for verification: apalache, tlc or
+                         veil, or manyan, warpspec, everystate and tlx, which
+                         run through Manyan; NAME@VERSION picks a version of
+                         the latter [string] [default: "apalache"]
   --invariant            the invariants to check, separated by commas, instead
                          of the invariant definitions of the main module [string]
   --inductive-invariant  inductive invariant to check (Apalache only). Can be
@@ -515,6 +517,37 @@ TLC runtime can be configured via `--tlc-config` with a JSON file:
   "workers": "auto"
 }
 ```
+
+### Using Manyan
+
+[Manyan][] is a fast, TLC-compatible explicit-state model checker written in C that can be used as an alternative to TLC:
+
+```sh
+quint verify --backend manyan myspec.qnt
+```
+
+Quint downloads Manyan automatically on first use. Like TLC, Manyan compiles the Quint specification to TLA+ via Apalache and performs exhaustive state enumeration for finite-state specifications, supporting invariants, temporal properties, and observations. The worker count can be configured via `--tlc-config` (`"workers"`).
+
+`--backend manyan@VERSION` runs the Manyan release VERSION, instead of the one that Quint pins, 0.40.3.
+
+Manyan can also run other checkers. `--backend NAME[@VERSION]` runs `manyan -backend NAME[@VERSION]` for each name of this table. Manyan downloads the checker on first use, and takes its latest version when none is given.
+
+| NAME | Checker |
+| --- | --- |
+| `warpspec` | WarpSpec |
+| `everystate` | EveryState |
+| `tlx` | TLX |
+
+```sh
+quint verify --backend tlx myspec.qnt
+quint verify --backend warpspec@0.4.0 myspec.qnt
+```
+
+Any other name is refused, and the error lists the names that are accepted. `apalache`, `tlc` and `veil` take no version: `--backend tlc@1.8` is refused. The version of Apalache, whose JAR TLC uses, is set with `--apalache-version`.
+
+The [Manyan documentation](https://github.com/soasme/manyan/blob/main/docs/backends.md) lists the checkers and the options they take. Quint gives the checker the invariants and temporal properties, and the initial and step actions, in a `.cfg` file. These checkers take no TLC option, so Quint gives them no `-deadlock` or `-workers`. Quint puts `CHECK_DEADLOCK FALSE` in the `.cfg` instead, so they do not check for a deadlock, as `--backend tlc` does not. A `"workers"` in `--tlc-config` is refused.
+
+Manyan has no counterpart yet of `--inductive-invariant`, `--random-transitions`, `--apalache-config`, `--out-itf` and `--max-steps`. `quint verify` refuses each of them for `manyan` and for these checkers, naming it, and runs nothing.
 
 ### Output
 
@@ -647,3 +680,4 @@ exact format is to be specified in the future.
 [z3]: https://github.com/z3prover/z3
 [Apalache]: https://apalache-mc.org/
 [TLC]: https://lamport.azurewebsites.net/tla/tools.html
+[Manyan]: https://github.com/soasme/manyan

@@ -39,8 +39,9 @@ import { IdGenerator, newIdGenerator } from './idGenerator'
 import { Outcome, SimulatorOptions, showTraceStatistics } from './simulation'
 import { verbosity } from './verbosity'
 import { fileSourceResolver } from './parsing/sourceResolver'
-import { verifyWithApalacheBackend, verifyWithTlcBackend } from './verify'
+import { verifyWithApalacheBackend, verifyWithManyanBackend, verifyWithTlcBackend } from './verify'
 import { checksProofs, keysCheckedWith, verifyWithVeilBackend } from './verifyVeil'
+import { parseBackend } from './manyan'
 import { inferKeysInvariants } from './veilKeys'
 import { flattenModules } from './flattening/fullFlattener'
 import { AnalysisOutput, analyzeInc, analyzeModules } from './quintAnalyzer'
@@ -839,13 +840,18 @@ export async function compile(typechecked: TypecheckedStage): Promise<CLIProcedu
 }
 
 /**
- * Verify a spec via a model checker (Apalache, TLC or Veil).
+ * Verify a spec via a model checker (Apalache, TLC, Manyan or Veil).
  *
  * @param prev the procedure stage produced by `typecheck`
  */
 export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<TracingStage>> {
   const verifying: TracingStage = { ...prev, stage: 'verifying' as stage }
   const verbosityLevel = deriveVerbosity(prev.args)
+
+  const backend = parseBackend(prev.args.backend)
+  if (backend.isLeft()) {
+    return cliErr(backend.value, { ...verifying, errors: [] })
+  }
 
   const veilOnly = prev.args.trustSmt
     ? '--trust-smt'
@@ -866,7 +872,7 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
   }
 
   // Warn when using temporal properties with Apalache, which has only experimental support
-  if (prev.args.temporal && prev.args.backend !== 'tlc' && prev.args.backend !== 'veil') {
+  if (prev.args.temporal && backend.value.name === 'apalache') {
     console.warn(
       chalk.yellow(
         '\n  WARNING: Apalache has experimental support for temporal properties and might give incorrect results.\n' +
@@ -890,7 +896,10 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
   if (prev.args.backend === 'veil') {
     return verifyWithVeilBackend(prev, verifying, verbosityLevel)
   }
-  return verifyWithApalacheBackend(prev, verifying, verbosityLevel)
+  if (prev.args.backend === 'apalache') {
+    return verifyWithApalacheBackend(prev, verifying, verbosityLevel)
+  }
+  return verifyWithManyanBackend(prev, verifying, verbosityLevel, backend.value)
 }
 
 /** Output a compiled spec in the requested format to --out or stdout.
