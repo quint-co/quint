@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- The type checker reports type errors in an assumption that no operator definition follows, and in any assumption entered in the REPL, instead of accepting it. `quint verify` and `quint compile --target tlaplus` no longer fail with an internal error on assumptions such as `assume A = Set(1, 2).size() > 0`
+
 ### Security
 
 ## v0.35.1 -- 2026-12-23

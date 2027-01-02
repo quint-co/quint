@@ -352,6 +352,24 @@ module B {
     assert.includeDeepMembers(stringTypes, [[15n, '(str) => bool']])
   })
 
+  it('solves the types of assumptions, and reports their type errors', () => {
+    const [errors, types] = inferTypesForDefs(['assume A = Set(1).size() > 0'])
+    assert.isEmpty(errors)
+    const stringTypes = Array.from(types.entries()).map(([id, type]) => [id, typeSchemeToString(type)])
+    assert.sameDeepMembers(stringTypes, [
+      [1n, 'int'],
+      [2n, 'Set[int]'],
+      [3n, 'int'],
+      [4n, 'int'],
+      [5n, 'bool'],
+      [6n, 'bool'],
+    ])
+
+    const [assumptionErrors] = inferTypesForDefs(['assume A = 1 + true'])
+    assert.sameDeepMembers([...assumptionErrors.keys()], [3n])
+    assert.include(errorTreeToString(assumptionErrors.get(3n)!), "Couldn't unify int and bool")
+  })
+
   it('considers annotations', () => {
     const defs = ['def e(p): (int) => int = p']
 

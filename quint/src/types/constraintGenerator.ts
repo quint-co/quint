@@ -356,11 +356,16 @@ export class ConstraintGeneratorVisitor implements IRVisitor {
     }
 
     this.fetchResult(e.assumption.id).map(t => {
-      const tvs_before = this.tvs.get(e.id)!
-      const tvs = this.freeNamesInScope()
-      const toQuantify = variablesDifference(tvs, tvs_before)
-      this.addToResults(e.id, right(quantify(toQuantify, t.type)))
       this.constraints.push({ kind: 'eq', types: [t.type, { kind: 'bool' }], sourceId: e.id })
+    })
+
+    // Solve here: exitDecl drops the types of the assumption from the scope, and no definition may follow
+    const tvs_before = this.tvs.get(e.id)!
+    this.solveConstraints().map(subs => addBindingsToFreeTypes(tvs_before, subs))
+
+    this.fetchResult(e.assumption.id).map(t => {
+      const toQuantify = variablesDifference(this.freeNamesInScope(), tvs_before)
+      this.addToResults(e.id, right(quantify(toQuantify, t.type)))
     })
   }
 
