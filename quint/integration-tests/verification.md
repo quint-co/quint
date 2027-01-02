@@ -1143,6 +1143,29 @@ q_foldr
 q_debugValue
 ```
 
+### Operators can be passed by name
+
+Folds take them, a built-in can be passed to a user-defined operator, and a polymorphic operator can be passed at two
+types in one definition.
+
+<!-- !test check Apalache takes operators by name -->
+```
+quint verify --invariant=folds,twoTypes,builtin --max-steps=1 ./testFixture/apalache/operatorsByName.qnt
+```
+
+<!-- !test check TLC takes operators by name -->
+```
+quint verify --backend tlc --invariant=folds,twoTypes,builtin ./testFixture/apalache/operatorsByName.qnt
+```
+
+An operator parameter is passed on by name, not as a lambda. An Apalache server that has handled earlier
+requests fails on the lambda.
+
+<!-- !test check Apalache takes an operator parameter passed on by name -->
+```
+quint verify --main=operatorParameterByName --invariant=forwarded --max-steps=1 ./testFixture/apalache/operatorsByName.qnt
+```
+
 ### A user definition with the name of a Quint definition is reported
 
 <!-- !test in reserved name of a quint-defined builtin -->

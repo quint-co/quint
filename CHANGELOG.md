@@ -18,6 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Deprecated
 ### Removed
 ### Fixed
+
+- `quint verify` and `quint compile --target tlaplus` no longer fail with an internal error when a fold takes an operator by name, as in `S.fold(0, max)`, when a built-in is passed by name to a user-defined operator, or when a definition passes a polymorphic operator by name at two types (#1714)
+
 ### Security
 
 ## v0.35.1 -- 2026-12-23

@@ -13,6 +13,7 @@ import { readFileSync } from 'fs'
 import { DefinitionsByName } from './names/base'
 import { ApalacheConfig } from './apalache'
 import { defineBuiltinsForApalache } from './apalacheBuiltins'
+import { expandOperatorsPassedByName } from './operatorsByName'
 import { cliErr } from './cliReporting'
 
 export function mkErrorMessage(sourceMap: SourceMap): (_: QuintError) => ErrorMessage {
@@ -274,7 +275,8 @@ export function loadApalacheConfig(
 }
 
 /**
- * The stage that Apalache reads for `module`, with Quint definitions of the built-ins that Apalache does not implement.
+ * The stage that Apalache reads for `module`, with Quint definitions of the built-ins that Apalache does not implement,
+ * and lambdas in place of the operators passed by name where Apalache needs them.
  *
  * @param stage the compiled spec that `module` comes from
  * @param module the flattened main module to send to Apalache
@@ -291,7 +293,7 @@ export function apalacheInputStage(stage: CompiledStage, module: QuintModule): E
     })
   }
 
-  return right({ ...stage, ...spec.value })
+  return right({ ...stage, ...expandOperatorsPassedByName(spec.value, stage.idGen) })
 }
 
 /** Suffix used when `--match` is omitted. Names ending with this are tests. */
