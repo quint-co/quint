@@ -20,7 +20,7 @@ import { manyanDistDir } from './config'
 import { downloadAndUnpack, installAtomically } from './download'
 import { TlcConfig, TlcResult, TlcRuntimeConfig, findApalacheJar, generateCfg, runTlaChecker, tlcErr } from './tlc'
 
-export const DEFAULT_MANYAN_VERSION = '0.34.0'
+export const DEFAULT_MANYAN_VERSION = '0.40.2'
 const DEFAULT_WORKERS: number | 'auto' = 'auto'
 const APALACHE_MODULES = ['Apalache.tla', 'Variants.tla', 'Option.tla']
 
