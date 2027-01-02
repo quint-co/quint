@@ -865,6 +865,10 @@ export async function verifySpec(prev: CompiledStage): Promise<CLIProcedure<Trac
     return cliErr(`${veilOnly} applies only to ${scope}`, { ...verifying, errors: [] })
   }
 
+  if (prev.args.manyanBackend !== undefined && prev.args.backend !== 'manyan') {
+    return cliErr('--manyan-backend applies only to --backend manyan', { ...verifying, errors: [] })
+  }
+
   // Warn when using temporal properties with Apalache, which has only experimental support
   if (prev.args.temporal && !['tlc', 'manyan', 'veil'].includes(prev.args.backend)) {
     console.warn(

@@ -446,6 +446,10 @@ const verifyCmd = {
         desc: 'path to a TLC configuration file (in JSON)',
         type: 'string',
       })
+      .option('manyan-backend', {
+        desc: "with --backend manyan, the checker that Manyan runs instead of its own, as NAME or NAME@VERSION, e.g., tlc-rs or apalache@0.62.4 (Manyan's -backend option)",
+        type: 'string',
+      })
       .option('state-constraints', {
         desc: 'space separated list of state constraint definition names of the main module (veil backend only). States failing the constraints are neither counted, checked against the invariants, nor explored further.',
         type: 'array',
@@ -469,6 +473,10 @@ const verifyCmd = {
   handler: (args: any) => {
     if (args.verbosity === undefined) {
       args.verbosity = args.backend === 'tlc' || args.backend === 'manyan' ? 3 : verbosity.defaultLevel
+    }
+    if (args.backend === 'manyan') {
+      // --max-steps has a default, and Manyan refuses it only where the user gave it
+      args.maxStepsGiven = process.argv.slice(2).some(arg => /^--(max-steps|maxSteps)(=|$)/.test(arg))
     }
     load(args)
       .then(chainCmd(parse))

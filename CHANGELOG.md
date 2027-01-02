@@ -10,10 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `quint verify --backend manyan` checks a spec with the Manyan explicit-state model checker, which `quint` downloads automatically on first use
+- `quint verify --backend manyan --manyan-backend NAME[@VERSION]` checks the spec with another checker that Manyan runs, e.g., `tlc-rs` or `apalache`. `--backend manyan` refuses `--inductive-invariant`, `--random-transitions`, `--apalache-config` and `--out-itf`, and `--max-steps` unless the checker is Apalache, as Manyan has no counterpart of them yet. It refuses `--observation` and `--search-observations` for Apalache, which does not name the invariant it violates
 - Added agent skills for bug finding and model-based testing
 
 ### Changed
 
+- `quint verify --backend manyan` uses Manyan v0.40.3
 - Consolidated the Quint agent skills into one comprehensive skill with multiple guidelines
 
 ### Deprecated
